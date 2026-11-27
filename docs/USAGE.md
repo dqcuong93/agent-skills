@@ -28,7 +28,7 @@ To make everyone on a repo use the same version, put this in the repo's `.claude
 ```json
 {
   "extraKnownMarketplaces": {
-    "dqcuong93": { "source": { "source": "github", "repo": "dqcuong93/agent-skills", "ref": "v0.5.1" } }
+    "dqcuong93": { "source": { "source": "github", "repo": "dqcuong93/agent-skills", "ref": "v0.5.2" } }
   },
   "enabledPlugins": { "qa@dqcuong93": true }
 }
@@ -38,7 +38,7 @@ Update with `claude plugin marketplace update dqcuong93`, then `claude plugin up
 
 ## First time in a project
 
-1. Run `/qa:init-profile`. It reads your manifests, `AGENTS.md`/`CLAUDE.md`, docs, and compose files.
+1. Run `/qa:init-profile`. It reads your manifests, `AGENTS.md`/`CLAUDE.md`, `.claude/rules/`, docs, and compose files.
 2. It first asks about the layout: one numbered line per path or file with the role it proposes (`backend`, `frontend`, `infra`, `docs`, `tests`, or `ignore`). Odd cases (a `Dockerfile` inside the backend folder, a `scripts/` folder) get their own line. Answer `ok`, or e.g. `3 infra, 5 ignore`.
 3. It then shows the draft profile with the invariants and critical areas it inferred, where each came from, and asks you to confirm or edit. Nothing is written before you confirm.
 4. After you confirm it writes `.claude/project-profile.md`, stamps `confirmed:` and `plugin:`, and runs each command once to check it works.
@@ -113,7 +113,7 @@ One file per project, facts only. Documentation stays the source of truth: **poi
 ---
 stacks: [python, django, vue]
 confirmed: 2026-10-06        # set by /qa:init-profile
-plugin: 0.5.1                # plugin version it was written with
+plugin: 0.5.2                # plugin version it was written with
 review-after-days: 180
 ---
 

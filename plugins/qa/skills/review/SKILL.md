@@ -85,7 +85,7 @@ Stack signals and the manifest list: `${CLAUDE_PLUGIN_ROOT}/stack-signals.md`.
 
 5. **Invariants first.** For every profile invariant the change touches, read the code that enforces it and, when the invariant cites a doc section, that section only; verify it holds. A break is CRITICAL. When a `Docs to keep in sync` line matches a changed path or topic, read that doc's relevant section now; never read the whole docs folder.
 
-6. **Checklists.** Walk the layer file, then its packs, then the profile's `<Layer> checks` (for a layer with no reference file, the profile checks only). Report only items the change affects.
+6. **Checklists.** Walk the layer file, then its packs, then the profile's `<Layer> checks` (for a layer with no reference file, the profile checks only), then the project's path-scoped rules: Glob `.claude/rules/**/*.md`, and Read each file whose `paths` frontmatter matches a changed file. Claude Code loads such a rule only when a matching file is Read, never from `git diff` or `git show` output, so a diff-only review misses it otherwise. Report only items the change affects; a finding from a rule cites the rule file.
 
 7. **Run, don't guess.** Run the profile's `lint`, `typecheck`, and `test` commands, scoped to the change when the tool allows. Report each exact command and its result. If one cannot run (missing database, service, tool), say which and why. Silent output is not a pass; check the exit code. The shell may be zsh: do not use `echo =====` or `PIPESTATUS`, and do not chain `; echo $?` (headless permission checks reject it). Run each command on its own: the Bash tool reports a non-zero exit itself, so no error line means exit 0.
 

@@ -24,6 +24,8 @@ Tool-agnostic. Covers documentation and AI-tool configuration. Report only items
 - [ ] **One canonical context file**: The shared agent context (domain, commands, conventions) lives in one file. Files for other tools import it or point to it.
 - [ ] **Adapters stay thin**: A tool-specific file holds only what is specific to that tool. A paragraph copied from the canonical file is a second source of truth that will drift.
 - [ ] **No always-on domain copy**: Rules that load for every request do not restate the product or domain brief.
+- [ ] **Scope key the tool reads**: A rule meant for some files declares its scope with the key its tool reads (Claude Code `.claude/rules/`: `paths`; Cursor `.cursor/rules/`: `globs`). A rule moved between tools keeps the old key, and the new tool then loads it for every request or never.
+- [ ] **Scope matches files**: Each glob in a rule's scope matches at least one file in the repo. A glob left from a renamed or deleted directory silently turns the rule off.
 - [ ] **Skills list matches disk**: The list of skills or commands in the context file equals the ones that exist.
 - [ ] **Read order consistent**: Docs that explain how the tools load context (which file first, what is ignored) match the files and ignore lists in the repo.
 

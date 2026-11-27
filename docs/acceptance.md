@@ -130,6 +130,30 @@ One run, so indicative only.
 
 Profile write step (`/qa:init-profile`, update path, profile deleted from the worktree), two turns with `--resume`: turn 1 checked stacks, doc pointers and commands, said `layout unchanged`, and ended with the confirmation question without writing. Turn 2 ("ok") was denied under `acceptEdits` (both `Write` and `Bash` to `.claude/project-profile.md`; Claude did not work around it). With `--permission-mode bypassPermissions`, run by the user in the scratch clone, it wrote the 120-line file with `confirmed:` set to the run date and `plugin:` to the installed version, then ran lint, format, and tests (all passed). So the write works, but headless needs `bypassPermissions` (or an interactive permission prompt) because `.claude/` is protected.
 
+## Rule scope checks (2026-11-26)
+
+Fake project with a profile (`docs` layout includes `.claude/rules/`) and two uncommitted rule files: `backend.md` kept Cursor frontmatter (`globs`, `alwaysApply`) inside `.claude/rules/`; `api.md` used `paths: "api/**/*.py"` with no `api/` directory. `/qa:review docs --no-ask`, model Claude Sonnet, two runs each.
+
+| Version | Run 1 | Run 2 |
+|---|---|---|
+| 0.5.1 (installed) | `globs` found, hedged ("not looked up"); `api/` glob missed | both found, both hedged |
+| working copy (docs.md § 3 "Scope key the tool reads", "Scope matches files") | both found, cites the item | both found, cites the item |
+
+Claude Code behaviour behind the check, tested headless on 2.1.332: a `.claude/rules/` file loads on Read, `cat` and in subagents when its `paths` match, and at every session start when it has no `paths`; other frontmatter keys are ignored. Rules under a session scratchpad are never loaded, so test in a directory outside it.
+
+The same rule is **not** loaded from `git diff` or `git show HEAD:<path>` output: three runs each with a probe rule (`paths: "api/**/*.py"`, asks for a token in the answer) printed no token, while one Read of the file did. So `/qa:review` step 6 now Globs `.claude/rules/**/*.md` and Reads every rule whose `paths` match a changed file.
+
+Review with a path-scoped rule (2026-11-27): fake project, profile with `backend: api/`, rule `api.md` (`paths: "api/**/*.py"`, every public function needs `@audited`, CRITICAL), uncommitted edit adding an undecorated `refund` to a tracked file. `/qa:review --no-ask`, Claude Sonnet, two runs each:
+
+| Version | Run 1 | Run 2 |
+|---|---|---|
+| 0.5.1 (installed) | CRITICAL, cites the rule | CRITICAL, cites the rule |
+| working copy | CRITICAL, cites `.claude/rules/api.md:7` | CRITICAL, cites the rule; Globbed `.claude/rules/**/*.md` as step 6 says |
+
+Not a discriminating test: in a repo this small both versions `ls .claude` and `cat` the rule on their own. It shows no regression, not an improvement; the step-6 change rests on the probe above.
+
+`/qa:init-profile` with `.claude/rules/` (2026-11-27): same project without a profile, plus `legacy.md` (`paths: "billing/**/*.py"`, no `billing/`), `.github/copilot-instructions.md`, and `CLAUDE.md`. Two turns (`/qa:init-profile`, then `ok` with `--resume`), two runs. Both: turn 1 listed `.claude/rules/` and `.github/copilot-instructions.md` as layout candidates and ended with the question; turn 2 showed the draft, took the `api.md` rule only as an invariant pointer (`Backend checks` stayed empty), asked whether to fix or delete `legacy.md` because its glob matches nothing, and wrote no file. Run 1 also proposed a severity override repeating the rule's CRITICAL; run 2 said the rule already carries it.
+
 ## Still open
 
 - `/qa:init-profile` write step: tested once on the update path only (see `backend-pyqt` section); a first-run write from scratch is untested.
