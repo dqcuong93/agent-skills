@@ -28,7 +28,7 @@ To make everyone on a repo use the same version, put this in the repo's `.claude
 ```json
 {
   "extraKnownMarketplaces": {
-    "dqcuong93": { "source": { "source": "github", "repo": "dqcuong93/agent-skills", "ref": "v0.5.2" } }
+    "dqcuong93": { "source": { "source": "github", "repo": "dqcuong93/agent-skills", "ref": "v0.5.3" } }
   },
   "enabledPlugins": { "qa@dqcuong93": true }
 }
@@ -64,8 +64,8 @@ Commit the profile. It is the only project-specific input the plugin reads.
 
 The report has five parts, always in this order:
 
-1. **Verdict**: `PASS`, `PASS WITH WARNINGS`, or `FAIL` (any CRITICAL).
-2. **Findings**: CRITICAL, WARNING, SUGGESTION, one per line as `SEVERITY path:line — problem. Why it matters. Fix.` A finding cites the invariant, checklist item, or doc it comes from.
+1. **Verdict**: `PASS`, `PASS WITH WARNINGS`, or `FAIL` (any CRITICAL), counting `new` findings only. When the change touches a path with an older CRITICAL bug, a second line `Pre-existing CRITICAL: <n> — fix in a separate ticket` reports it without failing the change.
+2. **Findings**: CRITICAL, WARNING, SUGGESTION, one per line as `SEVERITY [new|pre-existing] path:line — problem. Why it matters. Fix.` A finding cites the invariant, checklist item, or doc it comes from. `pre-existing` means the bug was reachable before the change; a change that adds a call to an old bug makes it `new`. The label never lowers the severity. A finding may sit in unchanged code on a changed line's path (the same block, a function it calls, or a direct caller of its function), written `changed line → old line`. When unsure, the label is `new`. `/qa:review all` has no change, so it uses no label.
 3. **Profile drift**: records that the profile or the plugin needs attention (see below), then a `Packs:` line listing the packs the review should load.
 4. **Commands run**: each command as `ran ✓`, `ran ✗`, or `not run (why)`. Silence is never a pass.
 5. **Not checked**: files outside every layer, ignored files, layers it only assumed, anything it could not verify, and questions only you can answer.

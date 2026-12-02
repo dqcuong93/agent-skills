@@ -93,19 +93,20 @@ Stack signals and the manifest list: `${CLAUDE_PLUGIN_ROOT}/stack-signals.md`.
 
 9. **Docs drift.** If changed behaviour is described in a file under the profile's `Docs to keep in sync`, or in a docstring or comment of the changed code, check they still match. Matching means opening the code each behaviour sentence describes, not reading the diff: apply `docs.md` § 1 "Behavior claims verified" even when no docs layer is in scope, and list any claim you could not open under **Not checked**.
 
-10. **Grade** each finding (see Severity), then write the output.
+10. **Label and grade** each finding: label it `new` or `pre-existing` (see Severity; not under `all`), then grade it by the table; a `pre-existing` finding is graded like any other. Then write the output.
 
 ## Finding rules
 
-1. **Evidence.** A finding names the changed line and either the concrete failure or the rule it breaks (checklist item, `INV-xxx`, profile check). If you cannot name both, drop it.
-2. **Merge.** The same `file:line` and problem flagged by two checklists is one finding, at the higher level, citing both.
+1. **Evidence.** A finding names the changed line and either the concrete failure or the rule it breaks (checklist item, `INV-xxx`, profile check). If you cannot name both, drop it. The defect may sit in unchanged code on the changed line's path: the same block as the changed line (branch, loop body, `except`/`catch` handler), a function the changed line calls directly, or a direct caller of the function that contains it. Write it as `changed line → old line`. A defect outside that path is out of scope: drop it.
+2. **Merge.** The same defect line and problem flagged twice (by two checklists, or reached by two paths) is one finding, at the higher level, citing both. The key is the defect's line: the old line in `changed line → old line`. If any path to it is `new`, the merged finding is `new`; name the other paths in the same finding.
 
 ## Severity
 
 Grade in this order:
 
 1. **Overrides first.** Before grading anything else, list each profile `Severity overrides` line that matches a finding. Those findings take exactly that level. Do not re-grade them up or down; the merge rule does not change them.
-2. Grade the rest with this table, by effect on the user or the data. A finding is not downgraded because the code predates the commit or because it breaks a convention rather than a rule; say which in the finding instead.
+2. Grade the rest with this table, by effect on the user or the data. A finding is not downgraded because it breaks a convention rather than a rule; say so in the finding.
+3. **Origin is a label, not a level.** Every finding is labelled `new` or `pre-existing`. `pre-existing` means the defect was already reachable, the same way, before the change, and sits on a line the change did not edit (so it is always written `changed line → old line`). It is `new` when the change edits the defect's line, copies the faulty pattern, adds a call to it, opens a path to it, removes or weakens a guard in front of it, or makes its triggering input reachable or common. When unsure, label it `new`. The label never changes the level, and severity overrides set the level, never the label: an old crash on a normal path is `CRITICAL [pre-existing]`, never a SUGGESTION.
 
 | Level | Meaning |
 |---|---|
@@ -117,8 +118,8 @@ Grade in this order:
 
 Return exactly these parts, in order:
 
-1. **Verdict**: one line, `PASS`, `PASS WITH WARNINGS`, or `FAIL` (any CRITICAL).
-2. **Findings**: CRITICAL, then WARNING, then SUGGESTION. One per line: `SEVERITY path:line — problem. Why it matters. Fix.` Cite the `INV-xxx`, checklist item, or URL that applies.
+1. **Verdict**: one line, `PASS`, `PASS WITH WARNINGS`, or `FAIL` (any CRITICAL), counting `new` findings only (under `all` there is no change and no label: see `references/scope.md` § 5). When there are `pre-existing` CRITICAL findings, add a second line: `Pre-existing CRITICAL: <n> — fix in a separate ticket`; omit it when there are none.
+2. **Findings**: CRITICAL, then WARNING, then SUGGESTION. One per line: `SEVERITY [new|pre-existing] path:line — problem. Why it matters. Fix.` Cite the `INV-xxx`, checklist item, or URL that applies.
 3. **Profile drift**: one line per record from step 3, with what to do (`pack available` → add the key to `stacks` or run `/qa:init-profile`; `no pack` → add the key to `stacks` and its rules to the profile's checks; `unknown key` → fix or remove it; `may be stale` → tell the plugin owner; `LAYOUT … (unmapped)` → run `/qa:init-profile` to give the directory a role or ignore it; `PROFILE …` → run `/qa:init-profile` to re-confirm the profile; `GAP …` → add checks for that layer to the profile, and tell the plugin owner if other projects need the layer), then the `Packs:` line. Write `none` before it when there are no records. With a profile this part is mandatory: an output without a `Packs:` line is invalid, so go back and finish steps 3 and 4 first.
 4. **Commands run**: each command with `ran ✓`, `ran ✗`, or `not run (<why>)`.
 5. **Not checked**: files outside every layer, files under `ignore` (`ignored by profile`), `assumed` layers, and anything in scope you could not verify, with why. When the owner's answer would change a finding or its grade, write the item as a question and say where the answer belongs (which profile section); do not guess.
