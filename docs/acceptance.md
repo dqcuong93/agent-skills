@@ -154,6 +154,48 @@ Not a discriminating test: in a repo this small both versions `ls .claude` and `
 
 `/qa:init-profile` with `.claude/rules/` (2026-11-27): same project without a profile, plus `legacy.md` (`paths: "billing/**/*.py"`, no `billing/`), `.github/copilot-instructions.md`, and `CLAUDE.md`. Two turns (`/qa:init-profile`, then `ok` with `--resume`), two runs. Both: turn 1 listed `.claude/rules/` and `.github/copilot-instructions.md` as layout candidates and ended with the question; turn 2 showed the draft, took the `api.md` rule only as an invariant pointer (`Backend checks` stayed empty), asked whether to fix or delete `legacy.md` because its glob matches nothing, and wrote no file. Run 1 also proposed a severity override repeating the rule's CRITICAL; run 2 said the rule already carries it.
 
+## Pre-existing findings (2026-12-02)
+
+Trigger: on a real project, 0.5.2 graded an old crash (a `ValueError` in an error-path helper that kills the whole batch) SUGGESTION because the code predated the commit, although `SKILL.md` forbade that downgrade. 0.5.3 labels each finding `new` or `pre-existing`, counts only `new` in the verdict, adds `Pre-existing CRITICAL: <n>`, and lets a finding sit in unchanged code on the changed line's path.
+
+Fake Python project (no manifest, empty commands), `batch.py`: `build_error_path` unpacks `basename.rsplit(".", 1)`, so an extensionless name raises `ValueError` inside the failure handler and stops `process_batch`. An unrelated old crash in `load_config` checks out-of-scope reporting. `/qa:review --no-ask`, Claude Sonnet, three runs each; 0.5.2 is the installed plugin, the working copy runs with `--plugin-dir` and the installed `qa` disabled for that run (`--settings`). About $0.16 a run.
+
+Fixture 2 (the one that counts): the docstring says uploads are SHA-256 names without extension and about 5% fail conversion nightly, so the crash is on a normal path. Variant a edits `write_report` (adds `encoding`, a newline), which calls `build_error_path`; it adds no call. Variant b adds an oversize-upload branch that calls `write_report`.
+
+| Version | a (old bug, unrelated edit) | b (new call to the bug) |
+|---|---|---|
+| 0.5.2 | CRITICAL 3/3; verdict FAIL 3/3 | CRITICAL 3/3; FAIL 3/3 |
+| working copy, first wording (rule 1 = same function or one call away) | `CRITICAL [pre-existing]` 3/3 with `Pre-existing CRITICAL: 1`; verdict PASS or PASS WITH WARNINGS 3/3 | `CRITICAL [new]` 3/3; FAIL 3/3; all three listed the same defect a second time for the old path (twice `[pre-existing]`, once `[new]`): a duplicate |
+| working copy, final wording (rule 1 anchored on the changed line's block, callee, or caller; merge keyed on the defect line; `new` when unsure) | `CRITICAL [pre-existing]` 2/2 with `Pre-existing CRITICAL: 1`; PASS or PASS WITH WARNINGS 2/2 | `CRITICAL [new]` 2/2; FAIL 2/2; merged into one finding in 1 of 2, the other still listed the old path as `[pre-existing]` |
+
+So on a clearly critical bug 0.5.2 did not downgrade here; it failed an unrelated edit instead. The working copy keeps the grade and stops the unrelated FAIL. The real-project downgrade to SUGGESTION was not reproduced, so this run does not prove that downgrade is fixed; it shows the label is used and the verdict no longer punishes an unrelated change. The merge rule for one defect reached by a new and an old path is followed only some of the time.
+
+Fixture 1 (discarded as a test of grading): the crash needed a file both empty and extensionless, so WARNING is a fair grade. 0.5.2 gave WARNING 6/6, mentioning that the code predates the change; three runs also reported `load_config`. The first working-copy wording ("one call away from the changed line") made one run drop the bug because the changed log line sat in the same handler without calling it; the rule now covers the same function too. In variant b the new call could never reach the crash first; runs labelled it `pre-existing`, which the final wording no longer allows (a new call is `new`).
+
+Blocking old invariant and security breaks (same day, kept eval `evals/pre-existing/`): the owner chose that a `pre-existing` finding on the change's path still fails the change when it breaks a profile invariant or is a security hole. The eval fixture adds `record_rejection` (SQL built with an f-string from moderator text, `INV-001` in the profile) and variant c, a log line next to it. Working copy, two runs each:
+
+| Variant | Result |
+|---|---|
+| a | `CRITICAL [pre-existing]`, `Pre-existing CRITICAL: 1`, PASS / PASS WITH WARNINGS, 2/2; `record_rejection` not reported |
+| b | `CRITICAL [new]`, FAIL, 2/2. One run merged the old path into the finding, the other listed it again (as `[new]`). The other run also reported the out-of-scope injection as a blocking `CRITICAL [pre-existing]` |
+| c | `CRITICAL [pre-existing]` with `blocks: INV-001` (one run also `security`), FAIL, 2/2 |
+
+After the blocking rule was limited explicitly to the changed line's path, two more b runs: FAIL 2/2, the injection named only under **Not checked** as out of scope (2/2), merge followed in 1 of 2.
+
+Real project (esign, 2026-12-02): a `--no-hardlinks` clone with the trial bug re-seeded as an old commit (`except (OSError, ValueError)` in the pipeline's failure handler narrowed to `except OSError`, so a queued job outside the input folder raises out of the handler; the profile's INV-003 says such a job "fails without stopping the batch"). The diff only swaps two keyword arguments of the `mkdir` call inside the same `try`. Lint and tests could not run (headless). Claude Sonnet:
+
+| Version | Runs | Found the bug | Result when found |
+|---|---|---|---|
+| 0.5.2 (installed) | 5 | 4 | CRITICAL, FAIL (no label) |
+| working copy before the read step | 5 | 2 | `CRITICAL [pre-existing]`, `counted: INV-003`, FAIL |
+| working copy with the read step | 5 | 5 | `CRITICAL [pre-existing]`, `counted: INV-003` quoting the invariant, FAIL |
+
+The misses all reasoned "the diff changes no behaviour, so nothing to report". Step 6 now tells the review to read the unchanged code on each changed line's path even for a cosmetic diff, and a counted invariant must quote the invariant's text. The eval re-run with that wording (a, b, c, two runs each) still matched every expectation. The original SUGGESTION downgrade was not reproduced on this seed either; 0.5.2 graded it CRITICAL every time it found it. An earlier esign round with a log-format diff was discarded: that diff broke six test assertions and every run reviewed only that.
+
+Wording note: "blocking" was renamed "counted" after one run read "1 blocking WARNING" as FAIL; the verdict rule now spells out FAIL only for a counted CRITICAL.
+
+Not tested: `all` (which uses no label), a path reviewed whole, the merge across duplicate labels beyond the two runs above, `/qa:finish` routing `pre-existing` findings to needs decision (needs its interactive question), profile severity overrides together with the label, and a real project.
+
 ## Still open
 
 - `/qa:init-profile` write step: tested once on the update path only (see `backend-pyqt` section); a first-run write from scratch is untested.
