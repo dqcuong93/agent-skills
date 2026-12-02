@@ -64,13 +64,13 @@ Commit the profile. It is the only project-specific input the plugin reads.
 
 The report has five parts, always in this order:
 
-1. **Verdict**: `PASS`, `PASS WITH WARNINGS`, or `FAIL` (any CRITICAL), counting `new` findings only. When the change touches a path with an older CRITICAL bug, a second line `Pre-existing CRITICAL: <n> — fix in a separate ticket` reports it without failing the change.
-2. **Findings**: CRITICAL, WARNING, SUGGESTION, one per line as `SEVERITY [new|pre-existing] path:line — problem. Why it matters. Fix.` A finding cites the invariant, checklist item, or doc it comes from. `pre-existing` means the bug was reachable before the change; a change that adds a call to an old bug makes it `new`. The label never lowers the severity. A finding may sit in unchanged code on a changed line's path (the same block, a function it calls, or a direct caller of its function), written `changed line → old line`. When unsure, the label is `new`. `/qa:review all` has no change, so it uses no label.
+1. **Verdict**: `PASS`, `PASS WITH WARNINGS`, or `FAIL` (any CRITICAL), counting `new` findings, plus old ones that break a profile invariant or are security holes (those must not ship again). Any other older CRITICAL bug on the change's path gets a second line `Pre-existing CRITICAL: <n> — fix in a separate ticket` and does not fail the change.
+2. **Findings**: CRITICAL, WARNING, SUGGESTION, one per line as `SEVERITY [new|pre-existing] path:line — problem. Why it matters. Fix.` A finding cites the invariant, checklist item, or doc it comes from. `pre-existing` means the bug was reachable before the change; a change that adds a call to an old bug makes it `new`. The label never lowers the severity. A finding may sit in unchanged code on a changed line's path (the same block, a function it calls, or a direct caller of its function), written `changed line → old line`. When unsure, the label is `new`. `/qa:review all`, and a path with no changes, have no change to compare against, so they use no label and every finding counts.
 3. **Profile drift**: records that the profile or the plugin needs attention (see below), then a `Packs:` line listing the packs the review should load.
 4. **Commands run**: each command as `ran ✓`, `ran ✗`, or `not run (why)`. Silence is never a pass.
 5. **Not checked**: files outside every layer, ignored files, layers it only assumed, anything it could not verify, and questions only you can answer.
 
-How findings are graded: your profile's `Severity overrides` come first and fix the level; everything else uses the shared table (CRITICAL for broken invariants, data loss, security holes, broken main flows; WARNING for edge cases, missing tests or states, accessibility, docs drift; SUGGESTION for readability).
+How findings are graded: your profile's `Severity overrides` come first and fix the level; everything else uses the shared table (CRITICAL for broken invariants, data loss, security holes, broken main flows; WARNING for edge cases, missing tests or states, accessibility, docs drift; SUGGESTION for readability). Origin is a separate label, never a level: an old bug on the change's path is graded like a new one and marked `pre-existing`.
 
 ### Finish
 
@@ -79,7 +79,7 @@ How findings are graded: your profile's `Severity overrides` come first and fix 
 /qa:finish --no-ask             # leave decisions unfixed and list them instead of asking
 ```
 
-It runs `/qa:review --no-ask` once for the whole scope, then runs your lint, format, typecheck, and test commands in full (not scoped to the diff, so it takes longer than a review). Clear-cut findings are fixed with the smallest edit. Anything that changes behavior or an API contract, touches money or irreversible data, or is a trade-off between valid designs is asked in one batch (or listed with `--no-ask`). Then it checks that changed code has tests (writing missing ones in the style of the nearest test), walks `Docs to keep in sync`, and prints one commit message in the profile's `commit-format`, with the ticket taken from the branch name by `ticket-from-branch`. It never runs `git commit`, `git push`, or `git tag`.
+It runs `/qa:review --no-ask` once for the whole scope, then runs your lint, format, typecheck, and test commands in full (not scoped to the diff, so it takes longer than a review). Clear-cut findings are fixed with the smallest edit. Anything that changes behavior or an API contract, touches money or irreversible data, or is a trade-off between valid designs is asked in one batch (or listed with `--no-ask`), and so is every `pre-existing` finding: fixing an old bug in this change is your call. Then it checks that changed code has tests (writing missing ones in the style of the nearest test), walks `Docs to keep in sync`, and prints one commit message in the profile's `commit-format`, with the ticket taken from the branch name by `ticket-from-branch`. It never runs `git commit`, `git push`, or `git tag`.
 
 The `reviewers:` line of the profile's `Finish` section lets a project add other skills, such as an external UI review for the frontend.
 

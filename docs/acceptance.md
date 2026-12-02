@@ -172,7 +172,17 @@ So on a clearly critical bug 0.5.2 did not downgrade here; it failed an unrelate
 
 Fixture 1 (discarded as a test of grading): the crash needed a file both empty and extensionless, so WARNING is a fair grade. 0.5.2 gave WARNING 6/6, mentioning that the code predates the change; three runs also reported `load_config`. The first working-copy wording ("one call away from the changed line") made one run drop the bug because the changed log line sat in the same handler without calling it; the rule now covers the same function too. In variant b the new call could never reach the crash first; runs labelled it `pre-existing`, which the final wording no longer allows (a new call is `new`).
 
-Not tested: `all` (which uses no label), the merge across duplicate labels beyond the two runs above, `/qa:finish` routing `pre-existing` findings to needs decision (needs its interactive question), profile severity overrides together with the label, and a real project.
+Blocking old invariant and security breaks (same day, kept eval `evals/pre-existing/`): the owner chose that a `pre-existing` finding on the change's path still fails the change when it breaks a profile invariant or is a security hole. The eval fixture adds `record_rejection` (SQL built with an f-string from moderator text, `INV-001` in the profile) and variant c, a log line next to it. Working copy, two runs each:
+
+| Variant | Result |
+|---|---|
+| a | `CRITICAL [pre-existing]`, `Pre-existing CRITICAL: 1`, PASS / PASS WITH WARNINGS, 2/2; `record_rejection` not reported |
+| b | `CRITICAL [new]`, FAIL, 2/2. One run merged the old path into the finding, the other listed it again (as `[new]`). The other run also reported the out-of-scope injection as a blocking `CRITICAL [pre-existing]` |
+| c | `CRITICAL [pre-existing]` with `blocks: INV-001` (one run also `security`), FAIL, 2/2 |
+
+After the blocking rule was limited explicitly to the changed line's path, two more b runs: FAIL 2/2, the injection named only under **Not checked** as out of scope (2/2), merge followed in 1 of 2.
+
+Not tested: `all` (which uses no label), a path reviewed whole, the merge across duplicate labels beyond the two runs above, `/qa:finish` routing `pre-existing` findings to needs decision (needs its interactive question), profile severity overrides together with the label, and a real project.
 
 ## Still open
 

@@ -2,7 +2,7 @@
 
 Public repo (`github.com/dqcuong93/agent-skills`) of generic skills as a Claude Code plugin marketplace. Layout and usage: `README.md`. Never put project/client names, hosts, credentials, or business rules here; those belong in each project's `.claude/project-profile.md`.
 
-State: `main` is published on GitHub. Release `v0.5.3` labels each `/qa:review` finding `new` or `pre-existing` (origin never lowers severity; the verdict counts `new` only). `v0.5.2` makes `/qa:review` read path-scoped `.claude/rules/` and adds two rule-scope docs checks. `v0.5.1` adds two backend checks (stable stored keys, failure paths). `v0.5.0` adds the PyQt pack. `v0.4.1` carries wave 2 plus the doc-claim and unresolved-state checks (see Open work).
+State: `main` is published on GitHub. Release `v0.5.3` labels each `/qa:review` finding `new` or `pre-existing` (origin never lowers severity; the verdict counts `new` plus old invariant/security breaks; eval in `evals/pre-existing/`). `v0.5.2` makes `/qa:review` read path-scoped `.claude/rules/` and adds two rule-scope docs checks. `v0.5.1` adds two backend checks (stable stored keys, failure paths). `v0.5.0` adds the PyQt pack. `v0.4.1` carries wave 2 plus the doc-claim and unresolved-state checks (see Open work).
 
 ## Layout
 
@@ -18,6 +18,7 @@ plugins/qa/skills/init-profile/            SKILL.md + profile-template.md
 scripts/check-plugin.py                    structural checks (also in CI); reads optional local .banned-words
 scripts/test_drift.py                      unit tests for drift.py (also in CI)
 .github/workflows/validate.yml             claude plugin validate --strict, check-plugin.py, unit tests
+evals/pre-existing/                        regression eval for new/pre-existing labels (fixture, setup.py, run.sh)
 docs/USAGE.md                              user guide (README links to it)
 docs/acceptance.md                         headless acceptance results and what is still unverified
 ```
@@ -43,6 +44,7 @@ docs/acceptance.md                         headless acceptance results and what 
 
 The deterministic script (`plugins/qa/scripts/drift.py`) has unit tests: `python3 -m unittest discover -s scripts -p 'test_*.py'`. Skills themselves have no unit tests; they are tested by running them headless against fake or cloned projects and reading the output (regex scoring over-counts; read results by hand).
 
+- Kept eval: `evals/pre-existing/` (README there has the commands and expected results). Run it after changing review's Finding rules, Severity, or Output.
 - Fake project: `git init`, a profile, a small uncommitted change, then
   `claude -p "/qa:review" --model sonnet --plugin-dir ./plugins/qa --allowedTools "Read,Glob,Grep,Bash(git *)" --output-format json < /dev/null`.
 - If `qa@dqcuong93` is also installed and enabled, two `qa` plugins load; disable the installed one while testing the working copy (`claude plugin disable qa@dqcuong93`, re-enable after).

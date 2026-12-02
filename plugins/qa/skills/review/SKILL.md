@@ -18,7 +18,7 @@ Arguments: `$ARGUMENTS`
 - `backend`, `frontend`, `infra`, or `docs`: review only that layer.
 - `all`: review whole layers instead of a diff; follow [references/scope.md](references/scope.md) for steps 4–7. Combine with a layer (`all backend`) or a path.
 - `--no-ask`: never stop to ask. Used by headless runs and other skills.
-- `staged`, a branch, a commit, a range (`A..B`), or a path: what to review. For a commit or range, judge the code as it was at that commit (`git show <commit>:<path>`), not the working tree. Empty: uncommitted changes. If there are none and the current branch is not the default branch, review the branch against its base (`git diff <default>...HEAD`; find `<default>` with `git symbolic-ref --short refs/remotes/origin/HEAD`, else `main`, else `master`) and say which base you used. On the default branch with a clean tree, ask what to review; with `--no-ask`, report `Nothing to review` and stop.
+- `staged`, a branch, a commit, a range (`A..B`), or a path: what to review. For a commit or range, judge the code as it was at that commit (`git show <commit>:<path>`), not the working tree. Empty: uncommitted changes. If there are none and the current branch is not the default branch, review the branch against its base (`git diff <default>...HEAD`; find `<default>` with `git symbolic-ref --short refs/remotes/origin/HEAD`, else `main`, else `master`) and say which base you used. On the default branch with a clean tree, ask what to review; with `--no-ask`, report `Nothing to review` and stop. A path with no changes is reviewed whole: there is no change to compare against, so findings carry no `new`/`pre-existing` label and every finding counts toward the verdict, as under `all`.
 
 ## Reference files
 
@@ -93,7 +93,7 @@ Stack signals and the manifest list: `${CLAUDE_PLUGIN_ROOT}/stack-signals.md`.
 
 9. **Docs drift.** If changed behaviour is described in a file under the profile's `Docs to keep in sync`, or in a docstring or comment of the changed code, check they still match. Matching means opening the code each behaviour sentence describes, not reading the diff: apply `docs.md` § 1 "Behavior claims verified" even when no docs layer is in scope, and list any claim you could not open under **Not checked**.
 
-10. **Label and grade** each finding: label it `new` or `pre-existing` (see Severity; not under `all`), then grade it by the table; a `pre-existing` finding is graded like any other. Then write the output.
+10. **Grade and label** each finding (see Severity): grade it by the table, then label it `new` or `pre-existing` (not under `all`). The label never changes the grade. Then write the output.
 
 ## Finding rules
 
@@ -102,11 +102,12 @@ Stack signals and the manifest list: `${CLAUDE_PLUGIN_ROOT}/stack-signals.md`.
 
 ## Severity
 
-Grade in this order:
+Grade in this order, then label (item 3):
 
 1. **Overrides first.** Before grading anything else, list each profile `Severity overrides` line that matches a finding. Those findings take exactly that level. Do not re-grade them up or down; the merge rule does not change them.
 2. Grade the rest with this table, by effect on the user or the data. A finding is not downgraded because it breaks a convention rather than a rule; say so in the finding.
 3. **Origin is a label, not a level.** Every finding is labelled `new` or `pre-existing`. `pre-existing` means the defect was already reachable, the same way, before the change, and sits on a line the change did not edit (so it is always written `changed line → old line`). It is `new` when the change edits the defect's line, copies the faulty pattern, adds a call to it, opens a path to it, removes or weakens a guard in front of it, or makes its triggering input reachable or common. When unsure, label it `new`. The label never changes the level, and severity overrides set the level, never the label: an old crash on a normal path is `CRITICAL [pre-existing]`, never a SUGGESTION.
+4. **Blocking.** A finding blocks (counts toward the verdict) when it is `new`, or when it is `pre-existing` and breaks a profile invariant (`INV-xxx`) or is a security hole from the CRITICAL row of the table. Those must not ship again even though this change did not cause them. This applies only on the changed line's path (Finding rule 1): an old invariant break or security hole elsewhere in the file is dropped like any other out-of-scope defect, never reported as blocking. Every other `pre-existing` finding is reported but does not block.
 
 | Level | Meaning |
 |---|---|
@@ -118,8 +119,8 @@ Grade in this order:
 
 Return exactly these parts, in order:
 
-1. **Verdict**: one line, `PASS`, `PASS WITH WARNINGS`, or `FAIL` (any CRITICAL), counting `new` findings only (under `all` there is no change and no label: see `references/scope.md` § 5). When there are `pre-existing` CRITICAL findings, add a second line: `Pre-existing CRITICAL: <n> — fix in a separate ticket`; omit it when there are none.
-2. **Findings**: CRITICAL, then WARNING, then SUGGESTION. One per line: `SEVERITY [new|pre-existing] path:line — problem. Why it matters. Fix.` Cite the `INV-xxx`, checklist item, or URL that applies.
+1. **Verdict**: `PASS`, `PASS WITH WARNINGS`, or `FAIL` (any CRITICAL), counting blocking findings only (Severity item 4; under `all` there is no change and no label: see `references/scope.md` § 5). One line, or two when there are non-blocking `pre-existing` CRITICAL findings: then the second line is `Pre-existing CRITICAL: <n> — fix in a separate ticket`.
+2. **Findings**: CRITICAL, then WARNING, then SUGGESTION. One per line: `SEVERITY [new|pre-existing] path:line — problem. Why it matters. Fix.` A `pre-existing` finding that blocks says so (`blocks: INV-xxx` or `blocks: security`). Cite the `INV-xxx`, checklist item, or URL that applies.
 3. **Profile drift**: one line per record from step 3, with what to do (`pack available` → add the key to `stacks` or run `/qa:init-profile`; `no pack` → add the key to `stacks` and its rules to the profile's checks; `unknown key` → fix or remove it; `may be stale` → tell the plugin owner; `LAYOUT … (unmapped)` → run `/qa:init-profile` to give the directory a role or ignore it; `PROFILE …` → run `/qa:init-profile` to re-confirm the profile; `GAP …` → add checks for that layer to the profile, and tell the plugin owner if other projects need the layer), then the `Packs:` line. Write `none` before it when there are no records. With a profile this part is mandatory: an output without a `Packs:` line is invalid, so go back and finish steps 3 and 4 first.
 4. **Commands run**: each command with `ran ✓`, `ran ✗`, or `not run (<why>)`.
 5. **Not checked**: files outside every layer, files under `ignore` (`ignored by profile`), `assumed` layers, and anything in scope you could not verify, with why. When the owner's answer would change a finding or its grade, write the item as a question and say where the answer belongs (which profile section); do not guess.
