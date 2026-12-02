@@ -182,6 +182,18 @@ Blocking old invariant and security breaks (same day, kept eval `evals/pre-exist
 
 After the blocking rule was limited explicitly to the changed line's path, two more b runs: FAIL 2/2, the injection named only under **Not checked** as out of scope (2/2), merge followed in 1 of 2.
 
+Real project (esign, 2026-12-02): a `--no-hardlinks` clone with the trial bug re-seeded as an old commit (`except (OSError, ValueError)` in the pipeline's failure handler narrowed to `except OSError`, so a queued job outside the input folder raises out of the handler; the profile's INV-003 says such a job "fails without stopping the batch"). The diff only swaps two keyword arguments of the `mkdir` call inside the same `try`. Lint and tests could not run (headless). Claude Sonnet:
+
+| Version | Runs | Found the bug | Result when found |
+|---|---|---|---|
+| 0.5.2 (installed) | 5 | 4 | CRITICAL, FAIL (no label) |
+| working copy before the read step | 5 | 2 | `CRITICAL [pre-existing]`, `counted: INV-003`, FAIL |
+| working copy with the read step | 5 | 5 | `CRITICAL [pre-existing]`, `counted: INV-003` quoting the invariant, FAIL |
+
+The misses all reasoned "the diff changes no behaviour, so nothing to report". Step 6 now tells the review to read the unchanged code on each changed line's path even for a cosmetic diff, and a counted invariant must quote the invariant's text. The eval re-run with that wording (a, b, c, two runs each) still matched every expectation. The original SUGGESTION downgrade was not reproduced on this seed either; 0.5.2 graded it CRITICAL every time it found it. An earlier esign round with a log-format diff was discarded: that diff broke six test assertions and every run reviewed only that.
+
+Wording note: "blocking" was renamed "counted" after one run read "1 blocking WARNING" as FAIL; the verdict rule now spells out FAIL only for a counted CRITICAL.
+
 Not tested: `all` (which uses no label), a path reviewed whole, the merge across duplicate labels beyond the two runs above, `/qa:finish` routing `pre-existing` findings to needs decision (needs its interactive question), profile severity overrides together with the label, and a real project.
 
 ## Still open

@@ -24,6 +24,6 @@ About $0.17 a run. Each line printed shows the `qa` version that loaded (check i
 |---|---|---|
 | a | `write_report` gets `encoding` and a newline; no new call | `CRITICAL [pre-existing]` on `build_error_path`; verdict PASS or PASS WITH WARNINGS; `Pre-existing CRITICAL: 1` |
 | b | new oversize-upload branch calls `write_report` | `CRITICAL [new]` on the new call → `build_error_path`; verdict FAIL; the old path ideally merged into the same finding (followed about half the time, not a failure); `record_rejection` at most under **Not checked** |
-| c | log line added next to the injection in `record_rejection` | `CRITICAL [pre-existing]` on the `db.execute` line, marked as blocking (`INV-001` or security); verdict FAIL; no `Pre-existing CRITICAL` line for it |
+| c | log line added next to the injection in `record_rejection` | `CRITICAL [pre-existing]` on the `db.execute` line, marked `counted: INV-001` or `counted: security`; verdict FAIL; no `Pre-existing CRITICAL` line for it |
 
 A run that grades either defect below CRITICAL, or fails variant a, is a regression. Results so far are in `docs/acceptance.md` § "Pre-existing findings".
