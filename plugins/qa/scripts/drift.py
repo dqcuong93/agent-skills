@@ -282,7 +282,8 @@ def main() -> int:
     for key in stacks:
         if key not in matched and key not in packs:
             records.append(f"STACK {key} (unknown key)")
-    if not matched and not has_py and not any((d / "package.json").is_file() for d in search):
+    # A profile that declares stacks already answers what the project uses (e.g. a stdlib-only script).
+    if not stacks and not matched and not has_py and not any((d / "package.json").is_file() for d in search):
         records.append("STACK ? (no manifest found in " + ", ".join(str(d.relative_to(root)) or "." for d in search) + ")")
 
     loaded: list[str] = []
