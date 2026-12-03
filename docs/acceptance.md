@@ -196,6 +196,17 @@ Wording note: "blocking" was renamed "counted" after one run read "1 blocking WA
 
 Not tested: `all` (which uses no label), a path reviewed whole, the merge across duplicate labels beyond the two runs above, `/qa:finish` routing `pre-existing` findings to needs decision (needs its interactive question), profile severity overrides together with the label, and a real project.
 
+## `/qa:finish` on a real change (2026-12-03)
+
+A pending CLI fix in a small single-file Python tool (dash-prefixed arguments rejected as names and URLs, `--` before a `git clone` URL, `-h` after any subcommand; +16 lines of code, +115 lines of tests). Copy of the change on a scratch clone with a minimal profile (`backend` = the script, test command with `HOME` pointed at a throwaway folder). `/qa:finish --no-ask`, Claude Sonnet, 0.5.2 from its tag vs 0.5.3. Ground truth: 47/47 tests pass; the only real question is that `<unknown command> -x` and `version -x` now exit 2 while the branch's plan said unknown commands stay exit 0.
+
+| Version | Valid runs | Result |
+|---|---|---|
+| 0.5.2 | 3 | PASS 3/3; one run raised the exit-code mismatch as a question to the owner, one proposed a comment |
+| 0.5.3 | 3 | PASS or PASS WITH WARNINGS; one run reported the mismatch as `WARNING [new]` citing the plan, the others had only SUGGESTIONs or nothing; labels and the `Pre-existing CRITICAL` line behaved |
+
+No run edited a file or wrote a test: nothing needed fixing, so the auto-fix and test-writing steps are still untested. Caveats: the first round ran in a folder under `~/.claude/`, where Claude Code treats every path as sensitive and refuses `Edit`; two later runs hit the account spend limit and were discarded. A scratch dir for `/qa:finish` must not sit under `.claude/`.
+
 ## Still open
 
 - `/qa:init-profile` write step: tested once on the update path only (see `backend-pyqt` section); a first-run write from scratch is untested.

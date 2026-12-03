@@ -50,6 +50,7 @@ The deterministic script (`plugins/qa/scripts/drift.py`) has unit tests: `python
 - If `qa@dqcuong93` is also installed and enabled, two `qa` plugins load; disable the installed one while testing the working copy (`claude plugin disable qa@dqcuong93`, re-enable after).
 - Real project: `git clone --no-hardlinks` it to a scratch dir (plain `--local` fails across filesystems), copy in the profile, plant bugs as uncommitted edits, and first record what the project's own tools catch (ground truth).
 - Tools that live in the real repo's `.venv` are editable installs pointing at the real source. In a clone, set `PYTHONPATH=$PWD/src` or tests exercise the wrong code.
+- Scratch clones must not live under a `.claude/` folder (e.g. `~/.claude/jobs/...`): Claude Code treats those paths as sensitive and refuses `Edit`/`Write`, so `/qa:finish` cannot fix or add tests there.
 - Do not touch a shared dev database. Start a throwaway Postgres on another port and rewrite the port in the clone's profile and docs only.
 - Compare against the skill being replaced under identical model, tools, and prompt; run each at least twice.
 
