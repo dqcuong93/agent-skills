@@ -207,6 +207,17 @@ A pending CLI fix in a small single-file Python tool (dash-prefixed arguments re
 
 No run edited a file or wrote a test: nothing needed fixing, so the auto-fix and test-writing steps are still untested. Caveats: the first round ran in a folder under `~/.claude/`, where Claude Code treats every path as sensitive and refuses `Edit`; two later runs hit the account spend limit and were discarded. A scratch dir for `/qa:finish` must not sit under `.claude/`.
 
+## `/qa:finish` auto-fix (2026-12-03)
+
+Fake Python project (`webhook.py`, one test, profile with only a `test` command), outside any `.claude/` folder. Uncommitted diff with four clear-cut defects: an unused import, a debug `print` of the payload, a retry loop changed to `attempt > MAX_ATTEMPTS` (four attempts while the docstring says at most three), and a new 5xx branch with no test. Old defect on the path: `parse_retry_after` does `value.split("=")[1]`, so the standard `Retry-After: 5` raises `IndexError` on every 429. `/qa:finish --no-ask`, Claude Sonnet, two runs each:
+
+| Version | Clear-cut fixes | Tests written | Old `parse_retry_after` crash | Tests after |
+|---|---|---|---|---|
+| 0.5.2 | 3/3 in both runs (import, print, off-by-one) | +6 and +3 | auto-fixed in both runs (scope creep) | pass |
+| 0.5.3 | 3/3 in both runs | +2 and +3 | left alone in both: `CRITICAL [pre-existing]`, `Pre-existing CRITICAL: 1 — fix in a separate ticket`, listed as open | pass |
+
+So the auto-fix and test-writing steps work on both versions, and 0.5.3 keeps an old bug out of the change as designed. One 0.5.3 run also listed a second old issue (sleeping on a 429 at the last attempt) as `WARNING [pre-existing]`, unfixed. No run ran `git commit` or `git push`. Not tested: the interactive question (without `--no-ask`).
+
 ## Still open
 
 - `/qa:init-profile` write step: tested once on the update path only (see `backend-pyqt` section); a first-run write from scratch is untested.
