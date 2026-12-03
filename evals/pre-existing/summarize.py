@@ -7,7 +7,7 @@ import re
 import sys
 from pathlib import Path
 
-VERDICT = re.compile(r"\b(PASS WITH WARNINGS|PASS|FAIL)\b|Pre-existing CRITICAL")
+VERDICT = re.compile(r"\b(PASS WITH WARNINGS|PASS|FAIL|NOT REVIEWED)\b|Pre-existing CRITICAL")
 CRITICAL = re.compile(r"CRITICAL\W*\[(new|pre-existing)\]")
 
 for path in sys.argv[1:]:

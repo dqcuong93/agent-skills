@@ -64,7 +64,7 @@ Commit the profile. It is the only project-specific input the plugin reads.
 
 The report has five parts, always in this order:
 
-1. **Verdict**: `PASS`, `PASS WITH WARNINGS`, or `FAIL` (any CRITICAL), counting `new` findings, plus old ones that break a profile invariant or are security holes (those must not ship again). Any other older CRITICAL bug on the change's path gets a second line `Pre-existing CRITICAL: <n> — fix in a separate ticket` and does not fail the change.
+1. **Verdict**: `NOT REVIEWED` when no file in scope was reviewed against a checklist (every changed file is ignored, in no layer, or dropped by a layer argument); it is never `PASS` for an empty review. Otherwise `PASS`, `PASS WITH WARNINGS`, or `FAIL` (any CRITICAL), counting `new` findings, plus old ones that break a profile invariant or are security holes (those must not ship again). Any other older CRITICAL bug on the change's path gets a second line `Pre-existing CRITICAL: <n> — fix in a separate ticket` and does not fail the change.
 2. **Findings**: CRITICAL, WARNING, SUGGESTION, one per line as `SEVERITY [new|pre-existing] path:line — problem. Why it matters. Fix.` A finding cites the invariant, checklist item, or doc it comes from. `pre-existing` means the bug was reachable before the change; a change that adds a call to an old bug makes it `new`. The label never lowers the severity. A finding may sit in unchanged code on a changed line's path (the same block, a function it calls, or a direct caller of its function), written `changed line → old line`; the review reads that code even when the diff is cosmetic. When unsure, the label is `new`. `/qa:review all`, and a path with no changes, have no change to compare against, so they use no label and every finding counts.
 3. **Profile drift**: records that the profile or the plugin needs attention (see below), then a `Packs:` line listing the packs the review should load.
 4. **Commands run**: each command as `ran ✓`, `ran ✗`, or `not run (why)`. Silence is never a pass.
@@ -160,6 +160,7 @@ The review reports drift and never fixes it. Each record in **Profile drift** sa
 | `STACK <key> (pack available)` | The project uses a stack that has a pack but `stacks` lacks it | Add the key, or re-run `/qa:init-profile` |
 | `STACK <key> (no pack)` | A stack with no pack here | Add the key and put its rules under the profile's checks |
 | `STACK <key> (unknown key)` | A key in `stacks` matches nothing | Fix or remove it |
+| `STACK ? (no manifest found in …)` | No manifest anywhere and `stacks` is empty (a declared `stacks` silences it) | Add `stacks` to the profile, or a manifest |
 | `PACK <key> (written for <n>, project uses <m>): may be stale` | The project is on a newer major version than the pack | Tell the plugin owner (or refresh the pack) |
 | `LAYOUT <dir> (unmapped)` | Changed files that match no `Layout` or `ignore` entry | Run `/qa:init-profile` and assign or ignore them |
 | `PROFILE (…)` | Never confirmed, confirmed too long ago, or written with an older plugin | Run `/qa:init-profile` to re-confirm |

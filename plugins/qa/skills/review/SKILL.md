@@ -59,13 +59,15 @@ Stack signals and the manifest list: `${CLAUDE_PLUGIN_ROOT}/stack-signals.md`.
      > - `pyproject.toml` → Python, Django
      > - `fe/package.json` → Vue, Astro, Tailwind
      >
+     > (With no manifest but `*.py` files at the root, list `*.py at the root, no manifest → Python` instead.)
+     >
      > Is this right?
      > 1. Yes: `.` is backend, `fe/` is frontend. Review with these stacks.
      > 2. Partly: tell me what to change (e.g. "`fe/` is Nuxt", "`scripts/` is backend too").
      > 3. Create a profile first with `/qa:init-profile` so I don't ask again.
 
      **End the turn with this question. Do not start the review in the same turn.** On the reply, use the confirmed layout and stacks for this run only; write nothing.
-   - **`NO_PROFILE` with `--no-ask`:** a directory holding a Python manifest is backend; a directory whose `package.json` matches a frontend stack key is frontend. Load only `backend.md` and `frontend.md`. Every file's layer is listed as `assumed` under **Not checked**. Infra manifests and docs files found this way are listed as `assumed` under **Not checked**; infra and docs are not reviewed without a profile or a confirmed layout.
+   - **`NO_PROFILE` with `--no-ask`:** a directory holding a Python manifest is backend; a directory whose `package.json` matches a frontend stack key is frontend. When no manifest is found at the root or one directory down but the root holds `*.py` files, the root is backend for its `*.py` files. Load only `backend.md` and `frontend.md`. Every file's layer is listed as `assumed` under **Not checked**. Infra manifests and docs files found this way are listed as `assumed` under **Not checked**; infra and docs are not reviewed without a profile or a confirmed layout.
    - Files in no layer go under **Not checked**. Never review them with another layer's checklist.
    - A layer argument drops the other layers.
 
@@ -73,7 +75,7 @@ Stack signals and the manifest list: `${CLAUDE_PLUGIN_ROOT}/stack-signals.md`.
    - `STACK <key> (pack available)`: signal matched, key missing from `stacks`, a `references/*-<key>.md` exists.
    - `STACK <key> (no pack)`: signal matched, key missing from `stacks`, no pack file.
    - `STACK <key> (unknown key)`: key in `stacks` matches no signal and has no pack file.
-   - `STACK ? (no manifest found in <paths>)`: no manifest anywhere searched.
+   - `STACK ? (no manifest found in <paths>)`: no manifest anywhere searched and the profile's `stacks` is empty (a declared `stacks` already says what a manifest-less project uses).
    - `PROFILE (no confirmed date)`, `PROFILE (confirmed <date>, <n> days ago; limit <m>)`, `PROFILE (written with plugin <a>, installed <b>)`: the profile was never confirmed, was last confirmed more than `review-after-days` (default 180) ago, or was written with an older plugin version (major.minor).
    - `GAP layer <role> (no checklist in the plugin and no profile checks)`: a `Layout` role other than `tests` and `ignore` that has neither a reference file in the plugin nor text under its `<Role> checks` section.
    - `LAYOUT <directory> (unmapped): <n> changed files`: with a profile only. Changed files that match no `Layout` entry and no `ignore` entry. One record per top-level directory of those files (a root-level file uses `.`). The profile file `.claude/project-profile.md` itself never produces a record. Build it from the changed files only; never scan the repo for it.
@@ -119,7 +121,7 @@ Grade in this order, then label (item 3):
 
 Return exactly these parts, in order:
 
-1. **Verdict**: `PASS`, `PASS WITH WARNINGS`, or `FAIL`, from counted findings only (Severity item 4): `FAIL` when a counted finding is CRITICAL, `PASS WITH WARNINGS` when the worst counted one is WARNING, else `PASS` (under `all` there is no change and no label: see `references/scope.md` § 5). One line, or two when there are uncounted `pre-existing` CRITICAL findings: then the second line is `Pre-existing CRITICAL: <n> — fix in a separate ticket`.
+1. **Verdict**: `PASS`, `PASS WITH WARNINGS`, `FAIL`, or `NOT REVIEWED`. First check coverage: when no file in scope was walked against a layer checklist or the profile's checks (every changed file is ignored, in no layer, or in a layer the layer argument dropped), the verdict is `NOT REVIEWED`, followed by `— 0 files reviewed; see Not checked`. Never `PASS` when nothing was reviewed: reading a diff is not a review. Otherwise grade from counted findings only (Severity item 4): `FAIL` when a counted finding is CRITICAL, `PASS WITH WARNINGS` when the worst counted one is WARNING, else `PASS` (under `all` there is no change and no label: see `references/scope.md` § 5). One line, or two when there are uncounted `pre-existing` CRITICAL findings: then the second line is `Pre-existing CRITICAL: <n> — fix in a separate ticket`.
 2. **Findings**: CRITICAL, then WARNING, then SUGGESTION. One per line: `SEVERITY [new|pre-existing] path:line — problem. Why it matters. Fix.` A counted `pre-existing` finding says why (`counted: INV-xxx` or `counted: security`). Cite the `INV-xxx`, checklist item, or URL that applies.
 3. **Profile drift**: one line per record from step 3, with what to do (`pack available` → add the key to `stacks` or run `/qa:init-profile`; `no pack` → add the key to `stacks` and its rules to the profile's checks; `unknown key` → fix or remove it; `may be stale` → tell the plugin owner; `LAYOUT … (unmapped)` → run `/qa:init-profile` to give the directory a role or ignore it; `PROFILE …` → run `/qa:init-profile` to re-confirm the profile; `GAP …` → add checks for that layer to the profile, and tell the plugin owner if other projects need the layer), then the `Packs:` line. Write `none` before it when there are no records. With a profile this part is mandatory: an output without a `Packs:` line is invalid, so go back and finish steps 3 and 4 first.
 4. **Commands run**: each command with `ran ✓`, `ran ✗`, or `not run (<why>)`.

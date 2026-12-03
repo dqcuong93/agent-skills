@@ -95,10 +95,15 @@ class DriftTest(unittest.TestCase):
         write(self.proj / "pyproject.toml", "[project]\n")
         self.assertIn("STACK rails (unknown key)", self.run_drift())
 
-    def test_no_manifest(self) -> None:
-        self.profile("python")
+    def test_no_manifest_and_no_stacks(self) -> None:
+        self.profile("")
         out = self.run_drift()
         self.assertTrue(any(line.startswith("STACK ? (no manifest found in") for line in out))
+
+    def test_no_manifest_but_profile_declares_stacks(self) -> None:
+        self.profile("python", "- backend: tool.py\n")
+        write(self.proj / "tool.py", "print('hi')\n")
+        self.assertEqual(self.run_drift(), ["none", "Packs: python 3/?"])
 
     def test_docker_found_in_nested_dir_without_pack(self) -> None:
         self.profile("python", "- backend: be/\n")

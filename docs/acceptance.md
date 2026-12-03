@@ -218,6 +218,18 @@ Fake Python project (`webhook.py`, one test, profile with only a `test` command)
 
 So the auto-fix and test-writing steps work on both versions, and 0.5.3 keeps an old bug out of the change as designed. One 0.5.3 run also listed a second old issue (sleeping on a 429 at the last attempt) as `WARNING [pre-existing]`, unfixed. No run ran `git commit` or `git push`. Not tested: the interactive question (without `--no-ask`).
 
+## `NOT REVIEWED` verdict and manifest-less Python (2026-12-03)
+
+A clone of a stdlib-only, single-file Python repo (no manifest), one comment line appended. `/qa:review --no-ask`, Claude Sonnet, working copy, 2 runs per case after the fix.
+
+| Case | Before | After |
+|---|---|---|
+| No profile, `.py` file at the root changed | `PASS`, while the report said no file was reviewed | 2/2 reviewed the file as backend, layer `assumed` under **Not checked**; one `SUGGESTION [new]`; `PASS` |
+| No profile, only `README.md` changed | (not run) | 2/2 `NOT REVIEWED — 0 files reviewed; see Not checked`, no findings |
+| Profile with `stacks: [python]`, `.py` file changed | `STACK ? (no manifest found in ., tests)` | 2/2 drift `none`, `Packs: python 3/?` |
+
+One run wrote a garbled verdict line (`PASS WITH WARNINGS không đúng, kết quả là: **PASS**`) before settling on `PASS`; the verdict itself was right. Not tested: `NOT REVIEWED` under `all` and through `/qa:finish`.
+
 ## Still open
 
 - `/qa:init-profile` write step: tested once on the update path only (see `backend-pyqt` section); a first-run write from scratch is untested.
