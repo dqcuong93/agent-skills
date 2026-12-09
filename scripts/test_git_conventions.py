@@ -128,6 +128,18 @@ class CommitMsgHookTests(unittest.TestCase):
     def test_empty_message_left_to_git(self) -> None:
         self.assertEqual(self.run_hook("# only comments\n", ["--key", "MW"])[0], 0)
 
+    def test_crlf_file(self) -> None:
+        self.assertEqual(self.run_hook("Fix x\r\n\r\nWhy.\r\n# comment\r\n", ["--key", "MW"])[0], 0)
+
+    def test_leading_blank_lines(self) -> None:
+        self.assertEqual(self.run_hook("\n\nFix x\n", ["--key", "MW"])[0], 0)
+        self.assertEqual(self.run_hook("\n\nfix x\n", ["--key", "MW"])[0], 1)
+
+    def test_ai_trailer_in_file(self) -> None:
+        code, err = self.run_hook("Fix x\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n", ["--key", "MW"])
+        self.assertEqual(code, 1)
+        self.assertIn("AI", err)
+
     def test_violation_exits_1(self) -> None:
         code, err = self.run_hook("fix x\n", ["--key", "MW"])
         self.assertEqual(code, 1)

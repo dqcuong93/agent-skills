@@ -35,7 +35,7 @@ For everyone working in a repo, commit this to the repo's `.claude/settings.json
 {
   "extraKnownMarketplaces": {
     "dqcuong93": {
-      "source": { "source": "github", "repo": "dqcuong93/agent-skills", "ref": "v0.6.0" }
+      "source": { "source": "github", "repo": "dqcuong93/agent-skills", "ref": "v0.6.1" }
     }
   },
   "enabledPlugins": { "qa@dqcuong93": true }
@@ -62,9 +62,10 @@ that keep branch names and commit messages the same across projects. Pin it in a
 
 ```yaml
 default_install_hook_types: [pre-commit, commit-msg, pre-push]
+default_stages: [pre-commit]   # else every file hook re-runs on push
 repos:
   - repo: https://github.com/dqcuong93/agent-skills
-    rev: v0.6.0
+    rev: v0.6.1
     hooks:
       - id: git-commit-msg
         args: [--key, ABC]   # the project's issue key; drop args if it has none
@@ -80,13 +81,14 @@ repos:
   `main`/`master` other than the release commit.
 - **`git-branch-name`** (pre-push): `feature/<slug>` or `bugfix/<slug>`, slug ASCII kebab-case, optional
   `ABC-<n>-` prefix; `main` passes. pre-commit hands a pre-push hook only the first ref that has new
-  commits, so this is a naming check, not access control.
+  commits, and skips a push whose commits are all on the remote already (a new branch cut from `main`
+  with nothing on it), so this is a naming check, not access control.
 
 Code: `git_conventions/` (stdlib only, Python 3.10+, works on Windows); tests: `scripts/test_git_conventions.py`.
 
 ## Status
 
-`v0.6.0`. (`v0.3.0` and `v0.3.1` were tagged on earlier commits that do not match their `plugin.json`; use `v0.6.0`.) `v0.6.0` adds the git conventions hooks (see above); the `qa` plugin is unchanged. `v0.5.4` makes `/qa:review` answer `NOT REVIEWED` instead of `PASS` when no file was reviewed, treats a repo with `*.py` at the root and no manifest as backend (`assumed`) under `--no-ask`, and stops reporting `STACK ?` when the profile already declares `stacks`. `v0.5.3` labels each `/qa:review` finding `new` or `pre-existing` and lets only `new` findings decide the verdict, so an old bug on the change's path is reported at its full severity without failing an unrelated change; old invariant breaks and security holes still fail it. A regression eval for this lives in `evals/pre-existing/`. `v0.5.2` makes `/qa:review` read the `.claude/rules/` files whose `paths` match the change (Claude Code does not load them from `git diff` output), adds docs checks for rule scope keys and dead globs, and has `/qa:init-profile` harvest `.claude/rules/`. `v0.5.1` adds backend checks for stored keys that change after the data is written and for failure handlers that call what just raised. `v0.5.0` adds a PyQt/PySide pack. One headless run on a planted-bug clone found 3 of 3. `v0.4.1` tightens the docs and frontend checks after a side-by-side run against three real changes: documented behaviour must be checked against the code, a changed contract is searched across all docs, and frontend gets unresolved-state, failed-check, expired-session, role-aware-copy, and stale-value checks. On those runs the review found the same important defects as the in-repo skills it replaces at about half the tokens, and fewer maintainability nits. Every skill was tested by running it headless against real or cloned projects with planted bugs and comparing with the in-repo skill it replaces, with Claude Sonnet and one to a few runs per case, so treat the results as indicative, not as rates. The record is [`docs/acceptance.md`](docs/acceptance.md).
+`v0.6.1`. (`v0.3.0` and `v0.3.1` were tagged on earlier commits that do not match their `plugin.json`; use `v0.6.1`.) `v0.6.1` adds hook tests (CRLF, leading blank lines, AI trailer from a file) and `default_stages` to the pin snippet. `v0.6.0` adds the git conventions hooks (see above); the `qa` plugin is unchanged. `v0.5.4` makes `/qa:review` answer `NOT REVIEWED` instead of `PASS` when no file was reviewed, treats a repo with `*.py` at the root and no manifest as backend (`assumed`) under `--no-ask`, and stops reporting `STACK ?` when the profile already declares `stacks`. `v0.5.3` labels each `/qa:review` finding `new` or `pre-existing` and lets only `new` findings decide the verdict, so an old bug on the change's path is reported at its full severity without failing an unrelated change; old invariant breaks and security holes still fail it. A regression eval for this lives in `evals/pre-existing/`. `v0.5.2` makes `/qa:review` read the `.claude/rules/` files whose `paths` match the change (Claude Code does not load them from `git diff` output), adds docs checks for rule scope keys and dead globs, and has `/qa:init-profile` harvest `.claude/rules/`. `v0.5.1` adds backend checks for stored keys that change after the data is written and for failure handlers that call what just raised. `v0.5.0` adds a PyQt/PySide pack. One headless run on a planted-bug clone found 3 of 3. `v0.4.1` tightens the docs and frontend checks after a side-by-side run against three real changes: documented behaviour must be checked against the code, a changed contract is searched across all docs, and frontend gets unresolved-state, failed-check, expired-session, role-aware-copy, and stale-value checks. On those runs the review found the same important defects as the in-repo skills it replaces at about half the tokens, and fewer maintainability nits. Every skill was tested by running it headless against real or cloned projects with planted bugs and comparing with the in-repo skill it replaces, with Claude Sonnet and one to a few runs per case, so treat the results as indicative, not as rates. The record is [`docs/acceptance.md`](docs/acceptance.md).
 
 Known gaps:
 
