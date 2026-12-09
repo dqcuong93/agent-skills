@@ -1,0 +1,15 @@
+- id: git-commit-msg
+  name: commit message conventions
+  description: Subject format, length, release subject and no AI attribution lines
+  entry: git-conventions-commit-msg
+  language: python
+  stages: [commit-msg]
+
+- id: git-branch-name
+  name: branch name conventions
+  description: feature/ or bugfix/ plus an ASCII kebab-case slug
+  entry: git-conventions-branch
+  language: python
+  stages: [pre-push]
+  always_run: true
+  pass_filenames: false

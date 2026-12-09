@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "git-conventions"
+version = "0.6.0"
+description = "Branch-name and commit-message checks for pre-commit"
+requires-python = ">=3.10"
+
+[project.scripts]
+git-conventions-commit-msg = "git_conventions.cli:commit_msg_main"
+git-conventions-branch = "git_conventions.cli:branch_main"
+
+[tool.setuptools]
+packages = ["git_conventions"]
