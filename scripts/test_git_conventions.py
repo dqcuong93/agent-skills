@@ -23,16 +23,16 @@ from git_conventions.rules import (  # noqa: E402
 
 
 class CommitMessageTests(unittest.TestCase):
-    def ok(self, message: str, key: str | None = "MW") -> None:
+    def ok(self, message: str, key: str | None = "ABC") -> None:
         self.assertEqual(check_commit_message(message, key), [], message)
 
-    def bad(self, message: str, fragment: str, key: str | None = "MW") -> None:
+    def bad(self, message: str, fragment: str, key: str | None = "ABC") -> None:
         violations = check_commit_message(message, key)
         self.assertTrue(any(fragment in v for v in violations), f"{message!r} -> {violations}")
 
     def test_plain_and_keyed_subjects(self) -> None:
         self.ok("Drop Jira ID requirement from commit format")
-        self.ok("MW-603 Add xin keo flow")
+        self.ok("ABC-603 Add login flow")
 
     def test_release_subject(self) -> None:
         self.ok("Release v3.11.0")
@@ -47,24 +47,25 @@ class CommitMessageTests(unittest.TestCase):
         self.ok("Fix login\r\n\r\nBody.\r\n")
 
     def test_keys(self) -> None:
-        self.bad("DIG-12 Fix login", "MW")
-        self.bad("MW-1 Fix login", "key", key=None)
+        self.bad("XYZ-12 Fix login", "ABC")
+        self.bad("ABC-1 Fix login", "key", key=None)
 
     def test_uppercase(self) -> None:
         self.bad("fix login", "uppercase")
-        self.bad("MW-603 add flow", "uppercase")
+        self.bad("ABC-603 add flow", "uppercase")
 
     def test_conventional_prefix(self) -> None:
         self.bad("feat(qa): Add x", "type(scope)")
         self.bad("chore: Bump", "type(scope)")
-        self.bad("APS-41 release: v1.8.1", "type(scope)", key="APS")
+        self.bad("ABC-41 release: v1.8.1", "type(scope)", key="ABC")
 
     def test_trailing_period(self) -> None:
         self.bad("Fix login.", "period")
 
     def test_length(self) -> None:
         self.bad("A" * 73, "72")
-        self.ok("MW-1 " + "A" * 67)
+        self.ok("ABC-1 " + "A" * 66)  # exactly 72
+        self.bad("ABC-1 " + "A" * 67, "72")
 
     def test_passthrough(self) -> None:
         for subject in ["Merge branch 'x'", 'Revert "Fix login"', "fixup! whatever", "squash! x", "amend! x"]:
@@ -77,21 +78,21 @@ class CommitMessageTests(unittest.TestCase):
         self.bad("Fix x\n\n🤖 Generated with [Claude Code](https://claude.com)", "AI")
 
     def test_prose_and_human_coauthor_allowed(self) -> None:
-        self.ok("Fix x\n\nMove cursor rules to claude path-scoped rules.")
+        self.ok("Fix x\n\nExplain how claude handles retries.")
         self.ok("Fix x\n\nCo-Authored-By: Jane Doe <jane@example.com>")
 
 
 class BranchNameTests(unittest.TestCase):
     def test_valid(self) -> None:
-        for name in ["main", "feature/xin-xam-dau-nam", "bugfix/fix-2", "feature/MW-603-xin-keo"]:
-            self.assertEqual(check_branch_name(name, "MW"), [], name)
+        for name in ["main", "feature/add-login", "bugfix/fix-2", "feature/ABC-603-add-login"]:
+            self.assertEqual(check_branch_name(name, "ABC"), [], name)
 
     def test_invalid(self) -> None:
-        for name in ["feature/xin-xăm", "feature/Xin-Xam", "hotfix/x", "feature/a--b", "feature/DIG-1-x", "wip"]:
-            self.assertNotEqual(check_branch_name(name, "MW"), [], name)
+        for name in ["feature/đăng-nhập", "feature/Add-Login", "hotfix/x", "feature/a--b", "feature/XYZ-1-x", "wip"]:
+            self.assertNotEqual(check_branch_name(name, "ABC"), [], name)
 
     def test_key_without_repo_key(self) -> None:
-        self.assertNotEqual(check_branch_name("feature/MW-1-x", None), [])
+        self.assertNotEqual(check_branch_name("feature/ABC-1-x", None), [])
 
 
 class AgentCommitTests(unittest.TestCase):
@@ -123,25 +124,28 @@ class CommitMsgHookTests(unittest.TestCase):
 
     def test_comments_and_scissors_ignored(self) -> None:
         text = "Fix x\n# Please enter the commit message\n# ------------------------ >8 ------------------------\ndiff --git a b\n"
-        self.assertEqual(self.run_hook(text, ["--key", "MW"])[0], 0)
+        self.assertEqual(self.run_hook(text, ["--key", "ABC"])[0], 0)
 
     def test_empty_message_left_to_git(self) -> None:
-        self.assertEqual(self.run_hook("# only comments\n", ["--key", "MW"])[0], 0)
+        self.assertEqual(self.run_hook("# only comments\n", ["--key", "ABC"])[0], 0)
 
     def test_crlf_file(self) -> None:
-        self.assertEqual(self.run_hook("Fix x\r\n\r\nWhy.\r\n# comment\r\n", ["--key", "MW"])[0], 0)
+        self.assertEqual(self.run_hook("Fix x\r\n\r\nWhy.\r\n# comment\r\n", ["--key", "ABC"])[0], 0)
+
+    def test_utf8_bom(self) -> None:
+        self.assertEqual(self.run_hook("﻿Fix x\n", ["--key", "ABC"])[0], 0)
 
     def test_leading_blank_lines(self) -> None:
-        self.assertEqual(self.run_hook("\n\nFix x\n", ["--key", "MW"])[0], 0)
-        self.assertEqual(self.run_hook("\n\nfix x\n", ["--key", "MW"])[0], 1)
+        self.assertEqual(self.run_hook("\n\nFix x\n", ["--key", "ABC"])[0], 0)
+        self.assertEqual(self.run_hook("\n\nfix x\n", ["--key", "ABC"])[0], 1)
 
     def test_ai_trailer_in_file(self) -> None:
-        code, err = self.run_hook("Fix x\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n", ["--key", "MW"])
+        code, err = self.run_hook("Fix x\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n", ["--key", "ABC"])
         self.assertEqual(code, 1)
         self.assertIn("AI", err)
 
     def test_violation_exits_1(self) -> None:
-        code, err = self.run_hook("fix x\n", ["--key", "MW"])
+        code, err = self.run_hook("fix x\n", ["--key", "ABC"])
         self.assertEqual(code, 1)
         self.assertIn("uppercase", err)
 
@@ -160,7 +164,7 @@ class BranchHookTests(unittest.TestCase):
 
         with redirect_stderr(StringIO()):
             return branch_main(
-                ["--key", "MW"],
+                ["--key", "ABC"],
                 env={"PRE_COMMIT_REMOTE_BRANCH": remote_branch, "PRE_COMMIT_TO_REF": to_ref},
             )
 

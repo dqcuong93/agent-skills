@@ -54,7 +54,7 @@ def commit_msg_main(argv: list[str] | None = None, env: Mapping[str, str] | None
     args = parser.parse_args(argv)
     env = os.environ if env is None else env
 
-    message = _strip_comments(Path(args.msg_file).read_text(encoding="utf-8"))
+    message = _strip_comments(Path(args.msg_file).read_text(encoding="utf-8-sig"))
     if not message.strip():
         return 0  # git aborts an empty message itself
     violations = check_commit_message(message, args.key)

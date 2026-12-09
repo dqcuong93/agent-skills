@@ -28,7 +28,7 @@ To make everyone on a repo use the same version, put this in the repo's `.claude
 ```json
 {
   "extraKnownMarketplaces": {
-    "dqcuong93": { "source": { "source": "github", "repo": "dqcuong93/agent-skills", "ref": "v0.6.1" } }
+    "dqcuong93": { "source": { "source": "github", "repo": "dqcuong93/agent-skills", "ref": "v0.6.2" } }
   },
   "enabledPlugins": { "qa@dqcuong93": true }
 }
