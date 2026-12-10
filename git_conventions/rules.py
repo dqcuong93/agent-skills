@@ -10,15 +10,19 @@ import re
 
 MAX_SUBJECT = 72
 RELEASE = re.compile(r"Release v\d+\.\d+\.\d+")
-PASSTHROUGH = ("Merge ", 'Revert "', "fixup! ", "squash! ", "amend! ")
+PASSTHROUGH = ("Merge ", 'Revert "', 'Reapply "', "fixup! ", "squash! ", "amend! ")
 KEY_PREFIX = re.compile(r"([A-Z][A-Z0-9_]*)-\d+ ")
+KEY_GLUED = re.compile(r"[A-Z][A-Z0-9_]*-\d+[^\w\s]")  # "ABC-1: Fix", "ABC-1- Fix"
+AI_TOOLS = r"(claude|anthropic|copilot|cursor|chatgpt|openai|gemini|codex)"
 CONVENTIONAL = re.compile(r"[a-z]+(\([^)]*\))?!?:\s")
 AI_LINES = (
-    re.compile(r"^co-authored-by:.*(claude|anthropic|copilot|cursor)", re.IGNORECASE),
+    re.compile(rf"^co-authored-by:.*{AI_TOOLS}", re.IGNORECASE),
     re.compile(r"^claude-session:", re.IGNORECASE),
-    re.compile(r"^\W*generated with ", re.IGNORECASE),
+    re.compile(rf"^\W*generated (with|by) .*{AI_TOOLS}", re.IGNORECASE),
 )
 PROTECTED = ("main", "master")
+# what `git pull` / `git merge origin/<x>` write when they bring the remote into a local branch
+PULL_MERGE = re.compile(r"Merge (branch '[^']+' of \S+|remote-tracking branch '[^']+')")
 
 
 def _key_hint(key: str | None) -> str:
@@ -36,6 +40,8 @@ def _check_subject(subject: str, key: str | None) -> list[str]:
     violations: list[str] = []
     summary = subject
     match = KEY_PREFIX.match(subject)
+    if not match and KEY_GLUED.match(subject):
+        violations.append("key must be followed by one space: 'KEY-n Summary', no ':' or '-'")
     if match:
         if match.group(1) != key:
             violations.append(f"key {match.group(1)!r} not allowed here; expected {_key_hint(key)}")
@@ -77,7 +83,7 @@ def check_branch_name(name: str, key: str | None) -> list[str]:
 
 
 def check_agent_commit(branch: str, subject: str) -> list[str]:
-    """Agent sessions may not commit on main/master, except the release commit."""
-    if branch in PROTECTED and not RELEASE.fullmatch(subject):
+    """Agent sessions may not commit on main/master, except the release commit and a pull merge."""
+    if branch in PROTECTED and not RELEASE.fullmatch(subject) and not PULL_MERGE.match(subject):
         return [f"agents may not commit on {branch!r}; use a feature/bugfix branch"]
     return []

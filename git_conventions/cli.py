@@ -11,8 +11,9 @@ from pathlib import Path
 
 from git_conventions.rules import check_agent_commit, check_branch_name, check_commit_message
 
-SCISSORS = "# ------------------------ >8 ------------------------"
+SCISSORS = "------------------------ >8 ------------------------"
 ZERO_SHA = "0" * 40
+AUTO_COMMENT_CHARS = "#;@!$%^&|:"  # the order git tries for core.commentChar=auto
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -21,14 +22,47 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _git_config(name: str) -> str:
+    result = subprocess.run(["git", "config", "--get", name], capture_output=True, text=True, check=False)
+    return result.stdout.strip()
+
+
+def _is_template_line(line: str, comment: str) -> bool:
+    """A line git's own editor template writes: the comment string alone or followed by a space/tab."""
+    return line == comment or line.startswith((comment + " ", comment + "\t"))
+
+
+def _comment_string(lines: list[str]) -> str:
+    configured = _git_config("core.commentString") or _git_config("core.commentChar") or "#"
+    if configured != "auto":
+        return configured
+    for char in AUTO_COMMENT_CHARS:
+        if any(_is_template_line(line, char) for line in lines):
+            return char
+    return "#"
+
+
 def _strip_comments(text: str) -> str:
+    """Drop comment lines and everything after the scissors line, like git's default cleanup.
+
+    `git commit -m "#42 Fix"` has no editor and keeps that line (cleanup=whitespace). A message
+    whose every non-blank line is a comment but not one written by git's template is that case:
+    it is returned whole so it gets checked instead of slipping through as empty.
+    """
+    lines = text.replace("\r\n", "\n").split("\n")
+    comment = _comment_string(lines)
     kept: list[str] = []
-    for line in text.replace("\r\n", "\n").split("\n"):
-        if line == SCISSORS:
+    for line in lines:
+        if line == f"{comment} {SCISSORS}":
             break
-        if not line.startswith("#"):
+        if not line.startswith(comment):
             kept.append(line)
-    return "\n".join(kept).strip("\n")
+    message = "\n".join(kept).strip("\n")
+    if message.strip():
+        return message
+    if any(line.strip() and not _is_template_line(line, comment) for line in lines):
+        return "\n".join(line for line in lines).strip("\n")
+    return ""
 
 
 def _report(title: str, violations: list[str]) -> int:
