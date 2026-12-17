@@ -49,7 +49,7 @@ Machines without a GitHub SSH key: set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1`.
 ```
 /qa:init-profile      # once per project: confirm the layout, draft and write the profile
 /qa:review            # review what you changed
-/qa:finish            # before you commit: review, verify, fix, test gaps, docs, commit message
+/qa:finish            # before you commit: forked review + profile reviewers, verify, fix, test gaps, docs, commit message
 ```
 
 **Full guide: [`docs/USAGE.md`](docs/USAGE.md)** (commands and flags, how to read a report, the profile, keeping a project current, headless use, troubleshooting).

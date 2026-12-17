@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""Tests for plugins/qa/scripts/finish_gate.py, run against fake projects and fake transcripts."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent.parent / "plugins" / "qa" / "scripts" / "finish_gate.py"
+
+PROFILE = """---
+stacks: [vue]
+---
+
+# Project profile
+
+## Commands
+
+- test:
+
+## Finish
+
+- reviewers: `fe/` — `ui-ux-pro-max:ui-ux-pro-max`; `docs/**` — `doc-review`
+- commit-format:
+
+## Severity overrides
+"""
+
+
+def write(path: Path, text: str = "") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+def project(tmp: Path, changed: list[str], profile: str | None = PROFILE) -> Path:
+    """A git repo on `main` with one commit; `changed` files are left uncommitted."""
+    root = tmp / "proj"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "main")
+    write(root / "README.md", "x\n")
+    if profile is not None:
+        write(root / ".claude" / "project-profile.md", profile)
+    git(root, "add", "README.md")
+    if profile is not None:
+        git(root, "add", ".claude/project-profile.md")
+    git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base")
+    for rel in changed:
+        write(root / rel, "changed\n")
+    return root
+
+
+def ts(n: int) -> str:
+    return f"2026-12-17T10:00:{n:02d}.000Z"
+
+
+def prompt(text: str, n: int) -> dict:
+    return {"type": "user", "timestamp": ts(n), "message": {"role": "user", "content": text}}
+
+
+def finish_cmd(n: int, args: str = "") -> dict:
+    text = f"<command-message>qa:finish</command-message>\n<command-name>/qa:finish</command-name>\n<command-args>{args}</command-args>"
+    return prompt(text, n)
+
+
+def meta(n: int) -> dict:
+    return {"type": "user", "isMeta": True, "timestamp": ts(n),
+            "message": {"role": "user", "content": [{"type": "text", "text": "Base directory for this skill: x"}]}}
+
+
+def skill_call(name: str, n: int, call_id: str) -> dict:
+    return {"type": "assistant", "timestamp": ts(n), "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": call_id, "name": "Skill", "input": {"skill": name}}]}}
+
+
+def skill_result(call_id: str, n: int, is_error: bool = False) -> dict:
+    return {"type": "user", "timestamp": ts(n), "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": call_id, "is_error": is_error, "content": "ok"}]}}
+
+
+def ran(name: str, n: int, call_id: str) -> list[dict]:
+    return [skill_call(name, n, call_id), skill_result(call_id, n)]
+
+
+def transcript(path: Path, lines: list[dict], garbage: bool = False) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [json.dumps(line) for line in lines]
+    if garbage:
+        rows.insert(1, "{not json")
+    path.write_text("\n".join(rows) + "\n")
+    return path
+
+
+def run_gate(cwd: Path, transcript_path: Path, active: bool = False) -> tuple[int, str]:
+    payload = {"transcript_path": str(transcript_path), "stop_hook_active": active, "cwd": str(cwd),
+               "hook_event_name": "Stop"}
+    env = {**os.environ, "QA_FINISH_GATE_WAIT": "0"}
+    proc = subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps(payload), capture_output=True,
+                          text=True, env=env, cwd=cwd)
+    return proc.returncode, proc.stdout.strip()
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("finish_gate", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class GateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.main = self.tmp / "projects" / "sess.jsonl"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def passes(self, root: Path, active: bool = False) -> None:
+        code, out = run_gate(root, self.main, active)
+        self.assertEqual((code, out), (0, ""))
+
+    def blocks(self, root: Path, *names: str, absent: tuple[str, ...] = ()) -> None:
+        code, out = run_gate(root, self.main)
+        self.assertEqual(code, 0)
+        self.assertTrue(out, "expected a block decision, got no output")
+        decision = json.loads(out)
+        self.assertEqual(decision["decision"], "block")
+        self.assertTrue(decision["reason"].startswith("Profile reviewer(s) not run: "), decision["reason"])
+        self.assertTrue(decision["reason"].endswith("Run them, merge their findings, then finish."))
+        for name in names:
+            self.assertIn(name, decision["reason"])
+        for name in absent:
+            self.assertNotIn(name, decision["reason"])
+
+    def test_no_finish_passes(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        transcript(self.main, [prompt("fix the button", 1)])
+        self.passes(root)
+
+    def test_reviewer_in_main_transcript_passes(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        transcript(self.main, [finish_cmd(1), meta(1), *ran("ui-ux-pro-max:ui-ux-pro-max", 2, "c1")])
+        self.passes(root)
+
+    def test_reviewer_only_in_subagent_passes(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        transcript(self.main, [finish_cmd(1), *ran("qa:review", 2, "c1")])
+        transcript(self.tmp / "projects" / "sess" / "subagents" / "agent-1.jsonl",
+                   ran("ui-ux-pro-max:ui-ux-pro-max", 3, "c2"))
+        self.passes(root)
+
+    def test_missing_reviewer_blocks(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        transcript(self.main, [finish_cmd(1), *ran("qa:review", 2, "c1")])
+        self.blocks(root, "ui-ux-pro-max")
+
+    def test_stop_hook_active_passes(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        transcript(self.main, [finish_cmd(1), *ran("qa:review", 2, "c1")])
+        self.passes(root, active=True)
+
+    def test_later_prompt_after_finish_passes(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        transcript(self.main, [finish_cmd(1), *ran("qa:review", 2, "c1"), prompt("thanks", 3)])
+        self.passes(root)
+
+    def test_errored_reviewer_call_blocks(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        transcript(self.main, [finish_cmd(1), skill_call("ui-ux-pro-max:ui-ux-pro-max", 2, "c1"),
+                               skill_result("c1", 2, is_error=True)])
+        self.blocks(root, "ui-ux-pro-max")
+
+    def test_qualified_name_matches_bare_name(self) -> None:
+        bare = PROFILE.replace("`ui-ux-pro-max:ui-ux-pro-max`", "`ui-ux-pro-max`")
+        cases = [(bare, "ui-ux-pro-max:ui-ux-pro-max"), (PROFILE, "ui-ux-pro-max")]
+        for i, (profile, called) in enumerate(cases):
+            with self.subTest(called=called):
+                sub = self.tmp / f"q{i}"
+                sub.mkdir()
+                root = project(sub, ["fe/a.vue"], profile)
+                transcript(self.main, [finish_cmd(1), *ran(called, 2, "c1")])
+                self.passes(root)
+
+    def test_call_before_latest_finish_blocks(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        transcript(self.main, [finish_cmd(1), *ran("ui-ux-pro-max:ui-ux-pro-max", 2, "c1"),
+                               finish_cmd(3), *ran("qa:review", 4, "c2")])
+        self.blocks(root, "ui-ux-pro-max")
+
+    def test_unmatched_path_passes(self) -> None:
+        root = project(self.tmp, ["be/x.py", "fe2/a.vue"])
+        transcript(self.main, [finish_cmd(1), *ran("qa:review", 2, "c1")])
+        self.passes(root)
+
+    def test_two_reviewers_one_missing_names_it(self) -> None:
+        root = project(self.tmp, ["fe/a.vue", "docs/guide/x.md"])
+        transcript(self.main, [finish_cmd(1), *ran("ui-ux-pro-max:ui-ux-pro-max", 2, "c1")])
+        self.blocks(root, "doc-review", absent=("ui-ux-pro-max",))
+
+    def test_committed_branch_change_counts(self) -> None:
+        root = project(self.tmp, [])
+        git(root, "checkout", "-q", "-b", "feature/x")
+        write(root / "fe" / "a.vue", "x\n")
+        git(root, "add", "fe/a.vue")
+        git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "fe")
+        transcript(self.main, [finish_cmd(1), *ran("qa:review", 2, "c1")])
+        self.blocks(root, "ui-ux-pro-max")
+
+    def test_model_started_finish_counts(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        transcript(self.main, [prompt("finish it", 1), *ran("qa:finish", 2, "c0"), *ran("qa:review", 3, "c1")])
+        self.blocks(root, "ui-ux-pro-max")
+
+    def test_fail_open_inputs(self) -> None:
+        with self.subTest("missing transcript"):
+            root = project(self.tmp, ["fe/a.vue"])
+            self.passes(root)
+        with self.subTest("garbage line is skipped, the rest is read"):
+            transcript(self.main, [finish_cmd(1), *ran("qa:review", 2, "c1")], garbage=True)
+            self.blocks(root, "ui-ux-pro-max")
+        for name, profile in (("no profile", None), ("empty reviewers", PROFILE.replace(
+                "`fe/` — `ui-ux-pro-max:ui-ux-pro-max`; `docs/**` — `doc-review`", ""))):
+            with self.subTest(name):
+                sub = self.tmp / name.replace(" ", "-")
+                sub.mkdir()
+                root = project(sub, ["fe/a.vue"], profile)
+                transcript(self.main, [finish_cmd(1)])
+                self.passes(root)
+        with self.subTest("not a git repo"):
+            plain = self.tmp / "plain"
+            write(plain / ".claude" / "project-profile.md", PROFILE)
+            write(plain / "fe" / "a.vue", "x")
+            transcript(self.main, [finish_cmd(1)])
+            self.passes(plain)
+        with self.subTest("stdin not json"):
+            proc = subprocess.run([sys.executable, str(SCRIPT)], input="nope", capture_output=True, text=True)
+            self.assertEqual((proc.returncode, proc.stdout), (0, ""))
+
+
+class PureFunctionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.gate = load_module()
+
+    def test_reviewer_entries_inline_shapes(self) -> None:
+        text = "## Finish\n\n- reviewers: `frontend/js/**`, `frontend/css/**` — `ui-ux-pro-max` (UI note, a11y)\n\n## X\n"
+        self.assertEqual(self.gate.reviewer_entries(text), [(["frontend/js/**", "frontend/css/**"], "ui-ux-pro-max")])
+        text = "## Finish\n\n- reviewers: `fe/` — `a:b`; docs/ - doc-review\n\n## X\n"
+        self.assertEqual(self.gate.reviewer_entries(text), [(["fe/"], "a:b"), (["docs/"], "doc-review")])
+
+    def test_reviewer_entries_sub_bullets(self) -> None:
+        text = "## Finish\n\n- reviewers:\n  - `fe/` — `ui`\n  - `docs/` -- `doc`\n- commit-format: x\n"
+        self.assertEqual(self.gate.reviewer_entries(text), [(["fe/"], "ui"), (["docs/"], "doc")])
+
+    def test_reviewer_entries_empty(self) -> None:
+        self.assertEqual(self.gate.reviewer_entries("## Finish\n\n- reviewers:\n- commit-format:\n"), [])
+        self.assertEqual(self.gate.reviewer_entries("# no finish section\n"), [])
+
+    def test_same_skill(self) -> None:
+        self.assertTrue(self.gate.same_skill("a", "p:a"))
+        self.assertTrue(self.gate.same_skill("p:a", "a"))
+        self.assertTrue(self.gate.same_skill("p:a", "p:a"))
+        self.assertFalse(self.gate.same_skill("a", "b"))
+        self.assertFalse(self.gate.same_skill("p:a", "p:b"))
+
+    def test_required_reviewers_path_rules(self) -> None:
+        text = "## Finish\n\n- reviewers: `fe` — `ui`; `docs/**/*.md` — `doc`\n"
+        self.assertEqual(self.gate.required_reviewers(text, ["fe/a.vue"]), ["ui"])
+        self.assertEqual(self.gate.required_reviewers(text, ["fe2/a.vue"]), [])
+        self.assertEqual(self.gate.required_reviewers(text, ["docs/x/y.md", "fe/b"]), ["ui", "doc"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -13,10 +13,10 @@ The fixture (`fixture/batch.py`) is a nightly export job with two old defects:
 
 ```bash
 python3 evals/pre-existing/setup.py /tmp/qa-eval 2     # 2 scratch repos per variant, outside this repo
-evals/pre-existing/run.sh /tmp/qa-eval                  # this checkout's plugins/qa, Claude Sonnet
+evals/pre-existing/run.sh /tmp/qa-eval                  # renamed copy (qadev) of this checkout's plugins/qa, Claude Sonnet
 ```
 
-About $0.17 a run. Each line printed shows the `qa` version that loaded (check it is the one under test), the verdict lines, and every labelled CRITICAL. Read the full JSON results too: the filter does not show grading reasons or out-of-scope findings.
+About $0.10 a run. The plugin loads only as the renamed copy `qadev` (`evals/dev_plugin.py`; pass an older plugin directory as the second argument of `run.sh` to compare), so no installed copy can stand in for it. Each line printed shows the cost, the verdict lines, and every labelled CRITICAL. Read the full JSON results too: the filter does not show grading reasons or out-of-scope findings.
 
 ## Expected
 

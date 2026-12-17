@@ -230,12 +230,33 @@ A clone of a stdlib-only, single-file Python repo (no manifest), one comment lin
 
 One run wrote a garbled verdict line (`PASS WITH WARNINGS không đúng, kết quả là: **PASS**`) before settling on `PASS`; the verdict itself was right. Not tested: `NOT REVIEWED` under `all` and through `/qa:finish`.
 
+## Finish gate (2026-12-17)
+
+0.7.0 work: `/qa:review` forked on Sonnet and running the profile reviewers, the reuse/DRY check, the `finish_gate.py` Stop hook, changed-line coverage, and the three closing report lines. Headless, Claude Sonnet. The installed `qa@dqcuong93` was enabled by managed settings, which `--settings` cannot override, and with two plugins named `qa` the installed one won (one early run silently tested 0.6.3). Every run below used a renamed copy (`evals/dev_plugin.py`, plugin `qadev`).
+
+| Check | Result |
+|---|---|
+| `finish_gate.py` unit tests (`scripts/test_finish_gate.py`) | 19 pass |
+| `${CLAUDE_PLUGIN_ROOT}` in a skill-frontmatter `Stop` hook | expands; the hook ran twice on a missing reviewer (block, then loop guard) |
+| `/qa:review` forked, stub profile reviewer | 2/2: fork on Sonnet, reviewer call in `subagents/*.jsonl`, output kept its parts (`Packs:`, **Reviewers**). The stub's placeholder line was judged no defect and dropped, not merged |
+| `evals/dry` (duplicated CTA label + inline price) | 2/2 both `WARNING [new]`, naming `pricing.js` / `HomeCard.vue`. Same eval on 0.6.3: label SUGGESTION 2/2, price WARNING 1/2 |
+| `evals/finish-gate` a (reviewer allowed) | 2/2 no block, `Reviewers: stub-reviewer → ran`, `Tests:` / `Reviewers:` / `Reuse:` lines present |
+| `evals/finish-gate` b (reviewer denied) | 2/2 exactly one block; reply starts with `NOT FINISHED: reviewer stub-reviewer not run (…)` (needed one wording pass: a run put a sentence first) |
+| Coverage: Python fixture with an untested new branch, `coverage` + `coverage-reports` declared | 1 run: coverage and `diff-cover` ran, tier tests written, diff-cover 100% after |
+| Cost, `/qa:finish --no-ask` on the `evals/dry` repo, 2 runs each | 0.6.3: $0.18, $0.19. 0.7.0: $0.25, $0.23. Same outcome (price fixed; label left). The fork re-reads the context, about +$0.06 per finish. The saving the design counts on is dropping a separate whole-branch review before finish, which these runs do not measure |
+
+Fixed after `/qa:finish` reviewed this branch: the forked review could not take a reply to its layout question (no profile) or its `all` unit question, because a fork returns before the user answers. It now ends with a relay line, and the calling session re-runs it with `--layout "<answer>"` or `--units`. Two-turn runs (`--resume`), no profile: 2/2 re-invoked the review with `--layout` and returned a verdict.
+
+`evals/pre-existing` re-run on 0.7.0, 2 per variant, matched its README: a PASS + `Pre-existing CRITICAL: 1`, b FAIL `[new]`, c FAIL counted INV-001. One wording pass was needed: before it, both c runs added a stray `Pre-existing CRITICAL` line (`1 … counted`, `0 uncounted`) for the counted finding. The eval now loads the renamed copy too, and its runner no longer matches its own `.json`/`.err` files as repos.
+
+Found while testing: `--allowedTools` does not limit which skills the `Skill` tool may call; deny one with `--disallowedTools "Skill(<name>)"`. Not tested: a real external reviewer (`ui-ux-pro-max`) on a real frontend change, LCOV reports, and the gate on Windows.
+
 ## Still open
 
 - `/qa:init-profile` write step: tested once on the update path only (see `backend-pyqt` section); a first-run write from scratch is untested.
 - A `tests` (or other) layout line that joins paths with `·`, or whose notes contain commas: only the first path counts.
 - `/qa:review all` on frontend, infra, and docs; `--units critical`; a unit that is too large.
-- `/qa:finish`: interactive question, writing a missing test, `reviewers:`, the `/qa:perf` offer.
+- `/qa:finish`: interactive question, the `/qa:perf` offer, a real external `reviewers:` skill.
 - `/qa:perf`: a run that can actually measure (`measured`), `--no-ask` without a profile, Cursor.
 - `Packs:` names packs to load. It does not prove they were read. Some frontend packs show `?` when the version is in a nested `package.json`.
 - `pyqt`: one headless run only (see above). `nuxt` and `k8s` are not written.

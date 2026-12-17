@@ -62,13 +62,16 @@ Commit the profile. It is the only project-specific input the plugin reads.
 /qa:review --no-ask             # never stop to ask (headless runs, other skills)
 ```
 
-The report has five parts, always in this order:
+The review runs in a forked context on Claude Sonnet, so it cannot wait for your reply. When it has to ask (no profile: how is the repo laid out; `all`: which units), it ends with the question and tells the calling session to relay it and re-run the review with your answer (`--layout "<answer>"` or `--units <choice>`).
+
+The report has six parts, always in this order:
 
 1. **Verdict**: `NOT REVIEWED` when no file in scope was reviewed against a checklist (every changed file is ignored, in no layer, or dropped by a layer argument); it is never `PASS` for an empty review. Otherwise `PASS`, `PASS WITH WARNINGS`, or `FAIL` (any CRITICAL), counting `new` findings, plus old ones that break a profile invariant or are security holes (those must not ship again). Any other older CRITICAL bug on the change's path gets a second line `Pre-existing CRITICAL: <n> — fix in a separate ticket` and does not fail the change.
 2. **Findings**: CRITICAL, WARNING, SUGGESTION, one per line as `SEVERITY [new|pre-existing] path:line — problem. Why it matters. Fix.` A finding cites the invariant, checklist item, or doc it comes from. `pre-existing` means the bug was reachable before the change; a change that adds a call to an old bug makes it `new`. The label never lowers the severity. A finding may sit in unchanged code on a changed line's path (the same block, a function it calls, or a direct caller of its function), written `changed line → old line`; the review reads that code even when the diff is cosmetic. When unsure, the label is `new`. `/qa:review all`, and a path with no changes, have no change to compare against, so they use no label and every finding counts.
 3. **Profile drift**: records that the profile or the plugin needs attention (see below), then a `Packs:` line listing the packs the review should load.
 4. **Commands run**: each command as `ran ✓`, `ran ✗`, or `not run (why)`. Silence is never a pass.
 5. **Not checked**: files outside every layer, ignored files, layers it only assumed, anything it could not verify, and questions only you can answer.
+6. **Reviewers**: each profile `reviewers:` skill whose paths matched a changed file, `ran` or `not run (why)`; `none required` otherwise.
 
 How findings are graded: your profile's `Severity overrides` come first and fix the level; everything else uses the shared table (CRITICAL for broken invariants, data loss, security holes, broken main flows; WARNING for edge cases, missing tests or states, accessibility, docs drift; SUGGESTION for readability). Origin is a separate label, never a level: an old bug on the change's path is graded like a new one and marked `pre-existing`.
 
@@ -79,9 +82,11 @@ How findings are graded: your profile's `Severity overrides` come first and fix 
 /qa:finish --no-ask             # leave decisions unfixed and list them instead of asking
 ```
 
-It runs `/qa:review --no-ask` once for the whole scope, then runs your lint, format, typecheck, and test commands in full (not scoped to the diff, so it takes longer than a review). Clear-cut findings are fixed with the smallest edit. Anything that changes behavior or an API contract, touches money or irreversible data, or is a trade-off between valid designs is asked in one batch (or listed with `--no-ask`), and so is every `pre-existing` finding: fixing an old bug in this change is your call. Then it checks that changed code has tests (writing missing ones in the style of the nearest test), walks `Docs to keep in sync`, and prints one commit message in the profile's `commit-format`, with the ticket taken from the branch name by `ticket-from-branch`. It never runs `git commit`, `git push`, or `git tag`.
+It runs `/qa:review --no-ask` once for the whole scope (the review runs in a fresh forked context on Claude Sonnet, so the session that wrote the code does not judge it), then runs your lint, format, typecheck, and test commands in full (not scoped to the diff, so it takes longer than a review). Clear-cut findings are fixed with the smallest edit. Anything that changes behavior or an API contract, touches money or irreversible data, or is a trade-off between valid designs is asked in one batch (or listed with `--no-ask`), and so is every `pre-existing` finding: fixing an old bug in this change is your call. Then it checks that changed code has tests: when the profile declares `coverage` and `coverage-reports`, it runs them and [diff-cover](https://github.com/Bachmann1234/diff_cover) (`pipx install diff-cover`) against the base branch, and every uncovered changed line becomes a test to write or a stated reason; it also checks behaviour coverage cannot see, and writes missing tests in the style of the nearest test. It walks `Docs to keep in sync`, and prints one commit message in the profile's `commit-format`, with the ticket taken from the branch name by `ticket-from-branch`. It never runs `git commit`, `git push`, or `git tag`.
 
-The `reviewers:` line of the profile's `Finish` section lets a project add other skills, such as an external UI review for the frontend.
+The `reviewers:` line of the profile's `Finish` section lets a project add other skills, such as an external UI review for the frontend: `` `fe/` — `ui-ux-pro-max` ``, several entries separated by `;` or written as sub-bullets. `/qa:review` runs each one whose paths match a changed file, last, and merges its findings (its **Reviewers** part says which ran). A `Stop` hook (`scripts/finish_gate.py`) blocks the end of the finish turn once while a required reviewer has not run; if it still cannot run, the reply starts with `NOT FINISHED: reviewer <name> not run (<why>)`. The hook never blocks twice and lets the stop through on any error.
+
+The report always ends with three lines: `Tests:` (each new branch and its test, or uncovered lines left), `Reviewers:` (each required reviewer, ran or not and why), and `Reuse:` (helpers and sibling files checked, duplicates merged, or `none found`). The review grades a duplicated business rule, calculation, price lookup, or user-facing string as WARNING and names what to reuse.
 
 ### Performance
 
@@ -130,6 +135,8 @@ review-after-days: 180
 ## Commands
 - lint: `cd be && uv run ruff check app`
 - test: `cd be && uv run pytest app/`
+- coverage: `cd be && uv run pytest app/ --cov=app --cov-report=xml`
+- coverage-reports: be/coverage.xml
 - perf: `cd fe && pnpm build`
 - extra: `python3 scripts/check-doc-links.py`
 

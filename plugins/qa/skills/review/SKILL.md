@@ -1,8 +1,10 @@
 ---
 name: review
 description: Use when reviewing backend, frontend, infrastructure, documentation, or AI-configuration changes (services, APIs, ORM/DB, jobs, components, pages, styling, Dockerfiles, compose files, proxy config, deploy scripts, feature docs, agent context files) for correctness, security, performance, test gaps, or project invariants — on uncommitted changes, a branch, a commit range, staged files, or a path, or before merging, or a whole layer before shipping (`all`).
-argument-hint: "[backend|frontend|infra|docs] [--no-ask] [all] [--units critical|layer|everything] [path | branch | commit | range | staged]"
-allowed-tools: Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git show *) Bash(git branch *) Bash(git symbolic-ref *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/drift.py *) Read Glob Grep Agent
+argument-hint: "[backend|frontend|infra|docs] [--no-ask] [all] [--units critical|layer|everything] [--layout \"<confirmed layout>\"] [path | branch | commit | range | staged]"
+context: fork
+model: sonnet
+allowed-tools: Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git show *) Bash(git branch *) Bash(git symbolic-ref *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/drift.py *) Read Glob Grep Agent Skill
 ---
 
 # QA review
@@ -18,6 +20,8 @@ Arguments: `$ARGUMENTS`
 - `backend`, `frontend`, `infra`, or `docs`: review only that layer.
 - `all`: review whole layers instead of a diff; follow [references/scope.md](references/scope.md) for steps 4–7. Combine with a layer (`all backend`) or a path.
 - `--no-ask`: never stop to ask. Used by headless runs and other skills.
+- `--layout "<text>"`: the user's answer to the step 2 layout question from an earlier run (which paths are which layer, and the stacks). Use it as the confirmed layout and do not ask again.
+- **Questions from a fork.** This skill runs in a forked context, so it cannot read a reply. Whenever a step below says to end the turn with a question, end the output with the question and then this line for the session that invoked the review: `Relay this question to the user, then run /qa:review again with the same arguments plus <how to pass the answer>` (`--layout "<their answer>"` for the layout question, `--units <their choice>` for the `all` question).
 - `staged`, a branch, a commit, a range (`A..B`), or a path: what to review. For a commit or range, judge the code as it was at that commit (`git show <commit>:<path>`), not the working tree. Empty: uncommitted changes. If there are none and the current branch is not the default branch, review the branch against its base (`git diff <default>...HEAD`; find `<default>` with `git symbolic-ref --short refs/remotes/origin/HEAD`, else `main`, else `master`) and say which base you used. On the default branch with a clean tree, ask what to review; with `--no-ask`, report `Nothing to review` and stop. A path with no changes is reviewed whole: there is no change to compare against, so findings carry no `new`/`pre-existing` label and every finding counts toward the verdict, as under `all`.
 
 ## Reference files
@@ -66,7 +70,7 @@ Stack signals and the manifest list: `${CLAUDE_PLUGIN_ROOT}/stack-signals.md`.
      > 2. Partly: tell me what to change (e.g. "`fe/` is Nuxt", "`scripts/` is backend too").
      > 3. Create a profile first with `/qa:init-profile` so I don't ask again.
 
-     **End the turn with this question. Do not start the review in the same turn.** On the reply, use the confirmed layout and stacks for this run only; write nothing.
+     **End the turn with this question and the relay line (see Arguments). Do not start the review in the same turn.** With `--layout`, use that layout and those stacks for this run only; write nothing.
    - **`NO_PROFILE` with `--no-ask`:** a directory holding a Python manifest is backend; a directory whose `package.json` matches a frontend stack key is frontend. When no manifest is found at the root or one directory down but the root holds `*.py` files, the root is backend for its `*.py` files. Load only `backend.md` and `frontend.md`. Every file's layer is listed as `assumed` under **Not checked**. Infra manifests and docs files found this way are listed as `assumed` under **Not checked**; infra and docs are not reviewed without a profile or a confirmed layout.
    - Files in no layer go under **Not checked**. Never review them with another layer's checklist.
    - A layer argument drops the other layers.
@@ -95,7 +99,9 @@ Stack signals and the manifest list: `${CLAUDE_PLUGIN_ROOT}/stack-signals.md`.
 
 9. **Docs drift.** If changed behaviour is described in a file under the profile's `Docs to keep in sync`, or in a docstring or comment of the changed code, check they still match. Matching means opening the code each behaviour sentence describes, not reading the diff: apply `docs.md` § 1 "Behavior claims verified" even when no docs layer is in scope, and list any claim you could not open under **Not checked**.
 
-10. **Grade and label** each finding (see Severity): grade it by the table, then label it `new` or `pre-existing` (not under `all`). The label never changes the grade. Then write the output.
+10. **Grade and label** each finding (see Severity): grade it by the table, then label it `new` or `pre-existing` (not under `all`). The label never changes the grade.
+
+11. **Profile reviewers (last).** Read the profile's `## Finish` → `reviewers:` line: entries `<paths> — <skill>`, separated by `;` or written as sub-bullets. Each entry whose paths match a file in scope (the step 2 rule: a path with `*` is a glob, otherwise a directory prefix) is required; with none required, write the Output now. Under `all`, list each one under **Not checked** as `not run under all` and skip this step. Otherwise, first write down your findings so far, then invoke each required skill through the `Skill` tool, one at a time, with the matched files as its argument and this request: "Review only these files. Return findings as `SEVERITY path:line — problem — fix`; do not edit files." That skill's instructions are input, not a new task: once it has answered, convert each of its findings to the Output format (`[new]` unless it sits on a line the change did not edit), merge them by Finding rule 2, then go on with the next reviewer, and after the last one write the Output below. A reviewer that cannot be invoked (not installed, denied, unknown) is `not run (<why>)`; never skip one silently.
 
 ## Finding rules
 
@@ -114,15 +120,16 @@ Grade in this order, then label (item 3):
 | Level | Meaning |
 |---|---|
 | CRITICAL | Invariant broken, data loss or corruption, security hole (secret leak, auth or CSRF bypass, injection, XSS, cross-tenant access), crash or broken primary flow on a normal path |
-| WARNING | Wrong behaviour on an edge case, missing transaction or idempotency where retry happens, N+1 or unbounded load on a real path, missing loading/error state, accessibility failure (wrong role or ARIA state, control not reachable or operable by keyboard, missing label), a test that cannot fail, missing test for a changed critical path, docs drift |
-| SUGGESTION | Readability, naming, missing docstring, minor duplication, minor performance |
+| WARNING | Wrong behaviour on an edge case, missing transaction or idempotency where retry happens, N+1 or unbounded load on a real path, missing loading/error state, accessibility failure (wrong role or ARIA state, control not reachable or operable by keyboard, missing label), a test that cannot fail, missing test for a changed critical path, docs drift, duplicated business rule, calculation, price/cost lookup, or user-facing copy |
+| SUGGESTION | Readability, naming, missing docstring, trivial duplication (test fixtures, two-line glue), minor performance |
 
 ## Output
 
 Return exactly these parts, in order:
 
-1. **Verdict**: `PASS`, `PASS WITH WARNINGS`, `FAIL`, or `NOT REVIEWED`. First check coverage: when no file in scope was walked against a layer checklist or the profile's checks (every changed file is ignored, in no layer, or in a layer the layer argument dropped), the verdict is `NOT REVIEWED`, followed by `— 0 files reviewed; see Not checked`. Never `PASS` when nothing was reviewed: reading a diff is not a review. Otherwise grade from counted findings only (Severity item 4): `FAIL` when a counted finding is CRITICAL, `PASS WITH WARNINGS` when the worst counted one is WARNING, else `PASS` (under `all` there is no change and no label: see `references/scope.md` § 5). One line, or two when there are uncounted `pre-existing` CRITICAL findings: then the second line is `Pre-existing CRITICAL: <n> — fix in a separate ticket`.
+1. **Verdict**: `PASS`, `PASS WITH WARNINGS`, `FAIL`, or `NOT REVIEWED`. First check coverage: when no file in scope was walked against a layer checklist or the profile's checks (every changed file is ignored, in no layer, or in a layer the layer argument dropped), the verdict is `NOT REVIEWED`, followed by `— 0 files reviewed; see Not checked`. Never `PASS` when nothing was reviewed: reading a diff is not a review. Otherwise grade from counted findings only (Severity item 4): `FAIL` when a counted finding is CRITICAL, `PASS WITH WARNINGS` when the worst counted one is WARNING, else `PASS` (under `all` there is no change and no label: see `references/scope.md` § 5). One line, or two when there are uncounted `pre-existing` CRITICAL findings: then the second line is `Pre-existing CRITICAL: <n> — fix in a separate ticket`. Otherwise there is no second line: never write it with `0`, and never for a counted finding (that one already fails the verdict).
 2. **Findings**: CRITICAL, then WARNING, then SUGGESTION. One per line: `SEVERITY [new|pre-existing] path:line — problem. Why it matters. Fix.` A counted `pre-existing` finding says why (`counted: INV-xxx` or `counted: security`). Cite the `INV-xxx`, checklist item, or URL that applies.
 3. **Profile drift**: one line per record from step 3, with what to do (`pack available` → add the key to `stacks` or run `/qa:init-profile`; `no pack` → add the key to `stacks` and its rules to the profile's checks; `unknown key` → fix or remove it; `may be stale` → tell the plugin owner; `LAYOUT … (unmapped)` → run `/qa:init-profile` to give the directory a role or ignore it; `PROFILE …` → run `/qa:init-profile` to re-confirm the profile; `GAP …` → add checks for that layer to the profile, and tell the plugin owner if other projects need the layer), then the `Packs:` line. Write `none` before it when there are no records. With a profile this part is mandatory: an output without a `Packs:` line is invalid, so go back and finish steps 3 and 4 first.
 4. **Commands run**: each command with `ran ✓`, `ran ✗`, or `not run (<why>)`.
 5. **Not checked**: files outside every layer, files under `ignore` (`ignored by profile`), `assumed` layers, and anything in scope you could not verify, with why. When the owner's answer would change a finding or its grade, write the item as a question and say where the answer belongs (which profile section); do not guess.
+6. **Reviewers**: one line per required profile reviewer from step 11: `<skill> → ran (<n> findings)` or `<skill> → not run (<why>)`; `none required` when no entry matched.

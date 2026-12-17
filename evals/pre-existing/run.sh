@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Run /qa:review on every scratch repo setup.py built, then print each verdict and labelled CRITICAL.
+# Run /qadev:review on every scratch repo setup.py built, then print each verdict and labelled CRITICAL.
 # Usage: evals/pre-existing/run.sh <out-dir> [plugin-dir]
-# plugin-dir defaults to this checkout's plugins/qa. The installed qa@dqcuong93 is disabled for
-# these runs only (--settings), so the two copies do not both load.
+# plugin-dir defaults to this checkout's plugins/qa. Either way the plugin is loaded as a renamed copy
+# (evals/dev_plugin.py), so an installed qa@dqcuong93, even one enabled by managed settings, cannot
+# shadow it.
 set -u
 out=$(cd "$1" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
-pdir=${2:-$here/../../plugins/qa}
-pdir=$(cd "$pdir" && pwd)
-for d in "$out"/[abc]-*; do
+pdir=$(python3 "$here/../dev_plugin.py" "$out" ${2:+--src "$2"})
+for d in "$out"/[abc]-*/; do
+  d=${d%/}
   (
     cd "$d" || exit 1
-    claude -p "/qa:review --no-ask" --model sonnet --plugin-dir "$pdir" \
-      --settings '{"enabledPlugins":{"qa@dqcuong93":false}}' \
+    claude -p "/qadev:review --no-ask" --model sonnet --plugin-dir "$pdir" \
       --allowedTools "Read,Glob,Grep,Bash(git *),Bash(python3 *)" \
       --output-format json < /dev/null > "$d.json" 2> "$d.err"
   ) &
