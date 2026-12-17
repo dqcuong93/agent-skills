@@ -86,11 +86,19 @@ def main() -> int:
     checks += 1
     if not all(re.search(rf"^{k}:", template.read_text(), re.M) for k in ("confirmed", "plugin", "review-after-days")):
         fails.append("template: profile-template.md front matter lacks confirmed, plugin, or review-after-days")
+    checks += 1
+    commands = re.search(r"^## Commands\n(.*?)^## ", template.read_text(), re.S | re.M)
+    if not commands or not all(f"\n- {k}:" in commands.group(1) for k in ("coverage", "coverage-reports")):
+        fails.append("template: profile-template.md lacks coverage or coverage-reports under Commands")
 
     drift = PLUGIN / "scripts" / "drift.py"
     checks += 1
     if not drift.is_file() or "scripts/drift.py" not in skill_text:
         fails.append("drift: plugins/qa/scripts/drift.py is missing or not called from review/SKILL.md")
+    finish_md = PLUGIN / "skills" / "finish" / "SKILL.md"
+    checks += 1
+    if not (PLUGIN / "scripts" / "finish_gate.py").is_file() or "scripts/finish_gate.py" not in finish_md.read_text():
+        fails.append("gate: finish_gate.py missing or not registered as finish's Stop hook")
 
     if BANNED.is_file():
         words = [w.strip().lower() for w in BANNED.read_text().splitlines() if w.strip()]

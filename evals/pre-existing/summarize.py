@@ -1,4 +1,4 @@
-"""Print, per run JSON, the qa plugin version loaded, the cost, the verdict lines and labelled CRITICAL lines.
+"""Print, per run JSON, the cost, the verdict lines and labelled CRITICAL lines.
 
 Read the full results by hand too: this filter only shows what to compare with README.md.
 """
@@ -13,10 +13,8 @@ CRITICAL = re.compile(r"CRITICAL\W*\[(new|pre-existing)\]")
 for path in sys.argv[1:]:
     msgs = json.loads(Path(path).read_text())
     msgs = msgs if isinstance(msgs, list) else [msgs]
-    init = next((m for m in msgs if m.get("type") == "system" and m.get("subtype") == "init"), {})
     result = next((m for m in reversed(msgs) if m.get("type") == "result"), {})
-    qa = [p.get("version") for p in init.get("plugins", []) if p.get("name") == "qa"]
-    print(f"##### {Path(path).stem}  qa={qa}  cost={result.get('total_cost_usd')}")
+    print(f"##### {Path(path).stem}  cost={result.get('total_cost_usd')}")
     text = result.get("result", "")
     lines = text.splitlines()
     for i, line in enumerate(lines):

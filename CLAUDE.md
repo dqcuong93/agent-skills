@@ -2,26 +2,31 @@
 
 Public repo (`github.com/dqcuong93/agent-skills`) of generic skills as a Claude Code plugin marketplace. Layout and usage: `README.md`. Never put project/client names, hosts, credentials, or business rules here; those belong in each project's `.claude/project-profile.md`.
 
-State: `main` is published on GitHub. Release `v0.6.3` fixes the hook minors (glued key, `Reapply`, pull merge on main, `core.commentChar`, `-m "#…"`, non-AI `Generated with`, min pre-commit 3.2.0). `v0.6.2` accepts a UTF-8 BOM in commit messages. `v0.6.1` adds hook tests and `default_stages` in the README snippet. `v0.6.0` adds the pre-commit hooks `git-commit-msg` / `git-branch-name` (`git_conventions/`, README § Git conventions hook). `v0.5.4` gives `/qa:review` a `NOT REVIEWED` verdict when no file was reviewed, treats root `*.py` without a manifest as assumed backend under `--no-ask`, and stops `STACK ?` when the profile declares `stacks`. `v0.5.3` labels each `/qa:review` finding `new` or `pre-existing` (origin never lowers severity; the verdict counts `new` plus old invariant/security breaks; eval in `evals/pre-existing/`). `v0.5.2` makes `/qa:review` read path-scoped `.claude/rules/` and adds two rule-scope docs checks. `v0.5.1` adds two backend checks (stable stored keys, failure paths). `v0.5.0` adds the PyQt pack. `v0.4.1` carries wave 2 plus the doc-claim and unresolved-state checks (see Open work).
+State: `main` is published on GitHub. `0.7.0` (branch `feature/qa-finish-gate`, not released) makes `/qa:finish` the single review gate: `/qa:review` runs forked on Sonnet and runs the profile `reviewers:`, a reuse/DRY check grades duplicated rules, calculations and copy WARNING, `finish_gate.py` is a `Stop` hook in finish's frontmatter, `coverage`/`coverage-reports` feed diff-cover, and the report ends with `Tests:`/`Reviewers:`/`Reuse:`. Release `v0.6.3` fixes the hook minors (glued key, `Reapply`, pull merge on main, `core.commentChar`, `-m "#…"`, non-AI `Generated with`, min pre-commit 3.2.0). `v0.6.2` accepts a UTF-8 BOM in commit messages. `v0.6.1` adds hook tests and `default_stages` in the README snippet. `v0.6.0` adds the pre-commit hooks `git-commit-msg` / `git-branch-name` (`git_conventions/`, README § Git conventions hook). `v0.5.4` gives `/qa:review` a `NOT REVIEWED` verdict when no file was reviewed, treats root `*.py` without a manifest as assumed backend under `--no-ask`, and stops `STACK ?` when the profile declares `stacks`. `v0.5.3` labels each `/qa:review` finding `new` or `pre-existing` (origin never lowers severity; the verdict counts `new` plus old invariant/security breaks; eval in `evals/pre-existing/`). `v0.5.2` makes `/qa:review` read path-scoped `.claude/rules/` and adds two rule-scope docs checks. `v0.5.1` adds two backend checks (stable stored keys, failure paths). `v0.5.0` adds the PyQt pack. `v0.4.1` carries wave 2 plus the doc-claim and unresolved-state checks (see Open work).
 
 ## Layout
 
 ```
 .claude-plugin/marketplace.json            marketplace "dqcuong93"
-plugins/qa/.claude-plugin/plugin.json      plugin "qa", version 0.6.3
+plugins/qa/.claude-plugin/plugin.json      plugin "qa", version 0.7.0
 plugins/qa/stack-signals.md                manifests + dependency → stack key (parsed by scripts/drift.py)
 plugins/qa/scripts/drift.py                STACK/PACK/PROFILE/GAP records and the Packs: line (unit-tested)
+plugins/qa/scripts/finish_gate.py          Stop hook of /qa:finish: blocks once while a required profile reviewer has not run
 plugins/qa/skills/review/                  SKILL.md + references/<layer>.md, <layer>-<stack>.md packs, scope.md (all)
 plugins/qa/skills/perf/                    SKILL.md + references/<layer>.md, <layer>-<stack>.md
 plugins/qa/skills/finish/                  SKILL.md (calls /qa:review, reads the profile's Finish section)
 plugins/qa/skills/init-profile/            SKILL.md + profile-template.md
 scripts/check-plugin.py                    structural checks (also in CI); reads optional local .banned-words
 scripts/test_drift.py                      unit tests for drift.py (also in CI)
+scripts/test_finish_gate.py                unit tests for finish_gate.py (also in CI)
 git_conventions/                           pre-commit hooks: rules.py (pure checks) + cli.py (entry points)
 .pre-commit-hooks.yaml + pyproject.toml    hook manifest + packaging (pre-commit installs the repo with pip)
 scripts/test_git_conventions.py            unit tests for git_conventions (also in CI)
 .github/workflows/validate.yml             claude plugin validate --strict, check-plugin.py, unit tests
 evals/pre-existing/                        regression eval for new/pre-existing labels (fixture, setup.py, run.sh)
+evals/dry/                                 eval: duplicated copy and calculation graded WARNING
+evals/finish-gate/                         eval: reviewer gate passes when the reviewer ran, blocks once when not
+evals/dev_plugin.py                        renamed copy (qadev) of plugins/qa for headless runs
 docs/USAGE.md                              user guide (README links to it)
 docs/acceptance.md                         headless acceptance results and what is still unverified
 ```
@@ -41,13 +46,19 @@ docs/acceptance.md                         headless acceptance results and what 
 - **zsh:** `--include=*.py` in grep and `echo =====` break (glob / `=cmd` expansion). Use `-F`, `printf`.
 - **Descriptions** start with "Use when…" and describe triggers only, never the workflow.
 
+- **Forked skills (`context: fork`).** The fork runs as a subagent on the frontmatter `model`; its tool calls are recorded in `<project dir>/<sessionId>/subagents/agent-*.jsonl`, not in the main transcript. It cannot read a user reply: a question ends the fork, so `/qa:review` adds a relay line and takes the answer back as an argument (`--layout`, `--units`).
+- **A skill invoked through `Skill` takes over the turn.** The caller's remaining steps get dropped unless the skill text says to return. That is why `/qa:review` runs profile reviewers last, one at a time, with an explicit "convert, merge, then continue" instruction.
+- **Hooks in skill frontmatter** (`hooks: Stop:`) stay registered until the session ends or `/clear`, and `${CLAUDE_PLUGIN_ROOT}` expands in their command. `finish_gate.py` therefore checks that the latest user prompt is the finish invocation. A `{"decision":"block"}` comes back to the model as a non-meta user line starting `Stop hook feedback:`, and the next stop has `stop_hook_active: true`.
+- **Why the gate design** (2026-12-17): the owner kept asking "enough tests? reviewers run? DRY?" after `/qa:finish`, and prose rules to run the profile reviewer were ignored. So the reviewer check is deterministic (the hook), and the review runs in a fresh fork instead of the session that wrote the code. Rejected: more CLAUDE.md rules, a copy-paste detector (jscpd), whose threshold misses the real 2–3 line duplicates. Fork model `sonnet`: try `opus` only if `evals/dry` starts missing cases.
 - **`drift.py` parses `stack-signals.md` and each pack's line 3.** The `STACK`/`PACK` records and the `Packs:` line of `/qa:review` come from `plugins/qa/scripts/drift.py`, not from the model. Change the signals table format or the `Written for:` line only together with the script and `scripts/test_drift.py`. File-based keys (`docker`, `caddy`) are hard-coded in the script.
 
 ## Testing
 
 The deterministic script (`plugins/qa/scripts/drift.py`) has unit tests: `python3 -m unittest discover -s scripts -p 'test_*.py'`. Skills themselves have no unit tests; they are tested by running them headless against fake or cloned projects and reading the output (regex scoring over-counts; read results by hand).
 
-- Kept eval: `evals/pre-existing/` (README there has the commands and expected results). Run it after changing review's Finding rules, Severity, or Output.
+- Kept evals (each README has the commands and expected results): `evals/pre-existing/` after changing review's Finding rules, Severity, or Output; `evals/dry/` after changing the DRY sections or the Severity table; `evals/finish-gate/` after changing `finish_gate.py`, review step 11, or finish steps 1 and 7.
+- If the installed `qa@dqcuong93` is enabled by managed settings, `--settings` cannot disable it and it shadows `--plugin-dir ./plugins/qa`. Load a renamed copy instead: `claude -p "/qadev:review" --plugin-dir "$(python3 evals/dev_plugin.py <scratch>)"` (the new evals' `run.sh` do this).
+- `--allowedTools` does not limit which skills `Skill` may call; deny one with `--disallowedTools "Skill(<name>)"`.
 - Fake project: `git init`, a profile, a small uncommitted change, then
   `claude -p "/qa:review" --model sonnet --plugin-dir ./plugins/qa --allowedTools "Read,Glob,Grep,Bash(git *)" --output-format json < /dev/null`.
 - If `qa@dqcuong93` is also installed and enabled, two `qa` plugins load; disable the installed one while testing the working copy (`claude plugin disable qa@dqcuong93`, re-enable after).

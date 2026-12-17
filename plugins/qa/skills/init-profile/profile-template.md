@@ -30,11 +30,15 @@ review-after-days: 180
 
 ## Commands
 
-<!-- Exact commands. Reviews run these instead of guessing. Leave blank if absent. -->
+<!-- Exact commands. Reviews run these instead of guessing. Leave blank if absent.
+     `coverage`: runs the tests with coverage and writes Cobertura XML and/or LCOV; `coverage-reports`:
+     those files, comma-separated. /qa:finish feeds them to diff-cover to find untested changed lines. -->
 - lint:
 - format-check:
 - typecheck:
 - test:
+- coverage:
+- coverage-reports:
 - perf:
 - extra:
 

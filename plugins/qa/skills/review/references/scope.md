@@ -11,7 +11,7 @@ Used when the argument is `all`: `all`, `all backend`, `all infra`, `all <path>`
 
 ## 2. Choose
 
-Say how many units and files there are, and that a unit is one reviewer's worth of cost. Without `--no-ask`, list the units numbered (critical first, then `rest`) and ask which to review; offer `critical` (the default), `layer` (every unit of the layer), and `everything`. End the turn with the question. `--units critical|layer|everything` answers the question in advance. With `--no-ask` and no `--units`, review the critical units only. A unit that is not chosen goes under **Not checked** as `not selected`.
+Say how many units and files there are, and that a unit is one reviewer's worth of cost. Without `--no-ask`, list the units numbered (critical first, then `rest`) and ask which to review; offer `critical` (the default), `layer` (every unit of the layer), and `everything`. End the turn with the question and the relay line from `SKILL.md` § Change scope (`--units <their choice>`). `--units critical|layer|everything` answers the question in advance. With `--no-ask` and no `--units`, review the critical units only. A unit that is not chosen goes under **Not checked** as `not selected`.
 
 ## 3. Run
 

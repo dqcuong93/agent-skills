@@ -13,6 +13,7 @@ Language- and framework-agnostic. Report only items the change affects.
 
 ## 2. DRY & single source of truth
 
+- [ ] **Reuse before writing**: For each new function, class, constant, calculation, and user-facing string in the diff, Grep the repository for an existing equivalent (same name, same literal, same formula) and the diff for a second copy. A duplicated business rule, calculation, price or cost lookup, or user-facing copy (messages, emails, labels) is WARNING. The finding names the helper or file to reuse or, when none exists, where the shared one should live, following the nearest sibling's pattern. Trivial duplication (test fixtures, two-line glue) is SUGGESTION.
 - [ ] **One implementation per rule**: Validation, status transitions, permission checks live in one place; the change doesn't re-implement them elsewhere.
 - [ ] **Enums, not string literals**: Statuses/types use the shared enum/constant.
 - [ ] **Config**: Read through the project's config accessor; defaults defined once.
