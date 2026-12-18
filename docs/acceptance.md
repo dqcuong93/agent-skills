@@ -251,8 +251,38 @@ Fixed after `/qa:finish` reviewed this branch: the forked review could not take 
 
 Found while testing: `--allowedTools` does not limit which skills the `Skill` tool may call; deny one with `--disallowedTools "Skill(<name>)"`. Not tested: a real external reviewer (`ui-ux-pro-max`) on a real frontend change, LCOV reports, and the gate on Windows.
 
+## Model benchmark and follow-up fixes (2026-12-18)
+
+Benchmark on a real change: one Django-admin feature commit against its base, with a seeded bug (a naive `date` passed to a filter on a timezone-aware `DateTimeField`). Same input for every cell; each run executed `review/SKILL.md` in a subagent; n=1 per cell. Seven real bugs, counted by hand.
+
+| Run | Time | Cache read | Output tokens | Real bugs found |
+|---|---|---|---|---|
+| 0.6.3 review, Opus, inline | 10.4 min | 6.17M | 32k | 6/7 |
+| 0.7.0 review, Sonnet (as shipped) | 4.3 min | 2.58M | 13k | 3/7 |
+| 0.7.0 review, Opus | 5.7 min | 5.70M | 27k | 6/7 |
+
+- Every run caught the seeded bug, but all graded it SUGGESTION, and every run caught a docs line still naming a renamed sidebar group.
+- Sonnet missed a time-window edge case, a false docs claim about a vendored library's result order, a stale comment about a template that is never loaded, and an unindexable case-insensitive lookup. Two earlier live Sonnet runs on the same branch found only the seeded bug, or said PASS with three real bugs left.
+- Opus on 0.7.0 alone caught a duplicated calculation with its own cache (the new duplicated-calculation WARNING rule), but marked the vendored-library claim `verified`.
+- The review and then finish both ran the test suite (hundreds of tests, then the full suite of about 2,300), and two pytest sessions on one test database collide.
+
+Conclusion: the model, not the skill text, drives the result; 0.7.0 on Opus costs about what 0.6.3 did, runs 45% faster, and found the most. 0.7.1 therefore drops `model: sonnet` from the review fork (it inherits the session's model; `check-plugin.py` fails if a `model:` returns) and fixes what every model missed or the run exposed: `scripts/sweep.py` (rename sweep, 9 unit tests), the docs "Third-party claims" item, a framework runtime warning from new code graded WARNING, `--no-tests` from finish, `docs-check` required when docs change, and a squash message when the change is already committed.
+
+0.7.1 headless checks, Claude Sonnet on purpose (the weaker model, so the skill text has to carry it), renamed copy `qadev`. Fake Django project with a profile; uncommitted change renames a sidebar label and its view (the doc still names both) and filters an aware `DateTimeField` with `date.today() - timedelta(days=7)`. `/qadev:review --no-ask --no-tests`:
+
+| Check | Result |
+|---|---|
+| Rename sweep | 5/5 ran `sweep.py`; doc line graded `WARNING [new]` |
+| Naive date on an aware field | 5/5 `WARNING [new]` (was SUGGESTION in every benchmark run) |
+| `--no-tests` | first wording 0/2 (both ran the tests, then read the flag); after moving the rule to the top of step 7, 3/3 `not run (--no-tests …)` with the covering test named. Cost about $0.10 a run |
+| `evals/dry` | 2/2 as its README expects |
+| `evals/pre-existing`, 1 per variant | a PASS + `Pre-existing CRITICAL: 1`, b FAIL `[new]`: as expected. c FAIL counted INV-001, but it again added the stray `Pre-existing CRITICAL` line for the counted finding (the 0.7.0 wording pass fixed this 2/2; this change does not touch that text). Open |
+
+`sweep.py` on two other local repos (25 and 40 commits): plain words flooded the output (142 records) until identifiers had to look like code names (snake_case, camelCase, a digit), literals like a label or route, and a name that is still a file name counted as alive; then 2 records, both real. Not run headless yet: the "Third-party claims" item, `/qa:finish` end to end with `--no-tests`, and its squash message for an already-committed change.
+
 ## Still open
 
+- `evals/pre-existing` variant c: the stray `Pre-existing CRITICAL` line for a counted finding came back once on 0.7.1 (Sonnet).
 - `/qa:init-profile` write step: tested once on the update path only (see `backend-pyqt` section); a first-run write from scratch is untested.
 - A `tests` (or other) layout line that joins paths with `·`, or whose notes contain commas: only the first path counts.
 - `/qa:review all` on frontend, infra, and docs; `--units critical`; a unit that is too large.
