@@ -88,8 +88,8 @@ def main() -> int:
         fails.append("template: profile-template.md front matter lacks confirmed, plugin, or review-after-days")
     checks += 1
     commands = re.search(r"^## Commands\n(.*?)^## ", template.read_text(), re.S | re.M)
-    if not commands or not all(f"\n- {k}:" in commands.group(1) for k in ("coverage", "coverage-reports")):
-        fails.append("template: profile-template.md lacks coverage or coverage-reports under Commands")
+    if not commands or not all(f"\n- {k}:" in commands.group(1) for k in ("coverage", "coverage-reports", "docs-check")):
+        fails.append("template: profile-template.md lacks coverage, coverage-reports, or docs-check under Commands")
 
     drift = PLUGIN / "scripts" / "drift.py"
     checks += 1
@@ -99,6 +99,12 @@ def main() -> int:
     checks += 1
     if not (PLUGIN / "scripts" / "finish_gate.py").is_file() or "scripts/finish_gate.py" not in finish_md.read_text():
         fails.append("gate: finish_gate.py missing or not registered as finish's Stop hook")
+    checks += 1
+    if not (PLUGIN / "scripts" / "sweep.py").is_file() or "scripts/sweep.py" not in skill_text:
+        fails.append("sweep: plugins/qa/scripts/sweep.py is missing or not called from review/SKILL.md")
+    checks += 1
+    if re.search(r"^model:", skill_text.split("\n---", 1)[0], re.M):
+        fails.append("review: SKILL.md pins a model; the fork must inherit the session's model (benchmark 2026-12-18)")
 
     if BANNED.is_file():
         words = [w.strip().lower() for w in BANNED.read_text().splitlines() if w.strip()]

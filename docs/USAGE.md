@@ -62,7 +62,7 @@ Commit the profile. It is the only project-specific input the plugin reads.
 /qa:review --no-ask             # never stop to ask (headless runs, other skills)
 ```
 
-The review runs in a forked context on Claude Sonnet, so it cannot wait for your reply. When it has to ask (no profile: how is the repo laid out; `all`: which units), it ends with the question and tells the calling session to relay it and re-run the review with your answer (`--layout "<answer>"` or `--units <choice>`).
+The review runs in a forked context on your session's model, so it cannot wait for your reply. When it has to ask (no profile: how is the repo laid out; `all`: which units), it ends with the question and tells the calling session to relay it and re-run the review with your answer (`--layout "<answer>"` or `--units <choice>`).
 
 The report has six parts, always in this order:
 
@@ -82,7 +82,7 @@ How findings are graded: your profile's `Severity overrides` come first and fix 
 /qa:finish --no-ask             # leave decisions unfixed and list them instead of asking
 ```
 
-It runs `/qa:review --no-ask` once for the whole scope (the review runs in a fresh forked context on Claude Sonnet, so the session that wrote the code does not judge it), then runs your lint, format, typecheck, and test commands in full (not scoped to the diff, so it takes longer than a review). Clear-cut findings are fixed with the smallest edit. Anything that changes behavior or an API contract, touches money or irreversible data, or is a trade-off between valid designs is asked in one batch (or listed with `--no-ask`), and so is every `pre-existing` finding: fixing an old bug in this change is your call. Then it checks that changed code has tests: when the profile declares `coverage` and `coverage-reports`, it runs them and [diff-cover](https://github.com/Bachmann1234/diff_cover) (`pipx install diff-cover`) against the base branch, and every uncovered changed line becomes a test to write or a stated reason; it also checks behaviour coverage cannot see, and writes missing tests in the style of the nearest test. It walks `Docs to keep in sync`, and prints one commit message in the profile's `commit-format`, with the ticket taken from the branch name by `ticket-from-branch`. It never runs `git commit`, `git push`, or `git tag`.
+It runs `/qa:review --no-ask --no-tests` once for the whole scope (the review runs in a fresh forked context on your session's model, so the session that wrote the code does not judge it; `--no-tests` because finish runs the full suite itself and two test runs on one test database collide), then runs your lint, format, typecheck, and test commands in full (not scoped to the diff, so it takes longer than a review). Clear-cut findings are fixed with the smallest edit. Anything that changes behavior or an API contract, touches money or irreversible data, or is a trade-off between valid designs is asked in one batch (or listed with `--no-ask`), and so is every `pre-existing` finding: fixing an old bug in this change is your call. Then it checks that changed code has tests: when the profile declares `coverage` and `coverage-reports`, it runs them and [diff-cover](https://github.com/Bachmann1234/diff_cover) (`pipx install diff-cover`) against the base branch, and every uncovered changed line becomes a test to write or a stated reason; it also checks behaviour coverage cannot see, and writes missing tests in the style of the nearest test. It walks `Docs to keep in sync` and the review's rename sweep (names and labels the diff removed from code that docs or comments still mention), and prints one commit message in the profile's `commit-format`, with the ticket taken from the branch name by `ticket-from-branch`. It never runs `git commit`, `git push`, or `git tag`; when the change is already committed on the branch, the message is printed as the squash message for before the push.
 
 The `reviewers:` line of the profile's `Finish` section lets a project add other skills, such as an external UI review for the frontend: `` `fe/` — `ui-ux-pro-max` ``, several entries separated by `;` or written as sub-bullets. `/qa:review` runs each one whose paths match a changed file, last, and merges its findings (its **Reviewers** part says which ran). A `Stop` hook (`scripts/finish_gate.py`) blocks the end of the finish turn once while a required reviewer has not run; if it still cannot run, the reply starts with `NOT FINISHED: reviewer <name> not run (<why>)`. The hook never blocks twice and lets the stop through on any error.
 
@@ -138,7 +138,7 @@ review-after-days: 180
 - coverage: `cd be && uv run pytest app/ --cov=app --cov-report=xml`
 - coverage-reports: be/coverage.xml
 - perf: `cd fe && pnpm build`
-- extra: `python3 scripts/check-doc-links.py`
+- docs-check: `python3 scripts/check-doc-links.py`   # required by reviews whenever a docs file changes
 
 ## Invariants
 - INV-001: No network I/O under `select_for_update()` — enforced by billing/services.py · docs/features/BILLING.md § Locks

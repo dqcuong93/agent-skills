@@ -11,5 +11,5 @@ Written for: Python 3
 - [ ] **Mutable defaults**: No `def f(x=[])` / `{}` defaults.
 - [ ] **Dataclasses/Pydantic for domain values**: Service layer returns typed objects, not loose dicts.
 - [ ] **Context managers**: Files, locks, sessions, connections opened with `with`.
-- [ ] **Datetime**: Timezone-aware datetimes; no naive `datetime.now()` for stored timestamps.
+- [ ] **Datetime**: Timezone-aware datetimes; no naive `datetime.now()` for stored timestamps, and no naive `date`/`datetime` passed to a filter or field on an aware datetime column (the framework warns at runtime: WARNING, see Severity).
 - [ ] **Tests**: pytest fixtures shared from one `conftest.py` per scope as the project defines; `tmp_path` for files; markers for integration/hardware tests.
