@@ -1,0 +1,72 @@
+{
+  "page.html": {
+    "375 light": [
+      "clipped",
+      "contrast",
+      "contrast",
+      "contrast",
+      "lone-word",
+      "page-overflow",
+      "small-text",
+      "tap-target",
+      "tap-target",
+      "text-overflow",
+      "text-overflow",
+      "text-overflow"
+    ],
+    "375 dark": [
+      "clipped",
+      "contrast",
+      "contrast",
+      "contrast",
+      "contrast",
+      "lone-word",
+      "page-overflow",
+      "small-text",
+      "tap-target",
+      "tap-target",
+      "text-overflow",
+      "text-overflow",
+      "text-overflow"
+    ],
+    "1440 light": [
+      "clipped",
+      "contrast",
+      "contrast",
+      "contrast",
+      "lone-word",
+      "small-text",
+      "tap-target",
+      "tap-target",
+      "text-overflow",
+      "text-overflow",
+      "text-overflow"
+    ],
+    "1440 dark": [
+      "clipped",
+      "contrast",
+      "contrast",
+      "contrast",
+      "contrast",
+      "lone-word",
+      "small-text",
+      "tap-target",
+      "tap-target",
+      "text-overflow",
+      "text-overflow",
+      "text-overflow"
+    ]
+  },
+  "clean.html": {
+    "375 light": [],
+    "375 dark": [],
+    "1440 light": [],
+    "1440 dark": []
+  },
+  "canvas.html": {
+    "375 light": [],
+    "375 dark": [],
+    "1440 light": [],
+    "1440 dark": []
+  }
+}

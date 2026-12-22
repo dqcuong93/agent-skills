@@ -78,6 +78,24 @@ review-after-days: 180
 - commit-format:
 - ticket-from-branch:
 
+## Visual
+
+<!-- Used by /qa:finish to render changed pages and measure visible faults (overflow, lone word, contrast, small text, tap targets, clipped text). Delete the section to turn the check off.
+`paths`: changed files (globs, comma-separated) that make the check required.
+`base-url`: the running dev server the pages are loaded from.
+`themes`: one sub-bullet per theme, `<name>: <how>` where <how> is `cookie <k>=<v>`, `media light|dark` or `localStorage <k>=<v>` (default `light: media light`).
+`pages`: default pages, one per sub-bullet, `<path> — <what it shows>`; add `(auth)` after a path that needs a login.
+`page-hints`: `<changed path glob> — <which pages it shows up on>`, to pick URLs from the diff.
+`auth-command`: a command that prints a JSON list of cookies (`name`, `value`, optional `domain`/`path`) for a test user.
+A site with many existing faults: run `visual_check.py --baseline <pages>` once on the default branch (see docs/USAGE.md). -->
+
+- paths:
+- base-url:
+- themes:
+- pages:
+- page-hints:
+- auth-command:
+
 ## Severity overrides
 
 <!-- Promote or demote specific findings for this project. -->
