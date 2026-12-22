@@ -15,8 +15,12 @@ import datetime
 import fnmatch
 import json
 import re
+import sys
 import tomllib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import profile_rules  # noqa: E402  (sibling module, stdlib only)
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next"}
 FILE_SIGNALS = {
@@ -44,8 +48,7 @@ def read_profile(root: Path) -> tuple[list[str], list[str]]:
         if m:
             stacks = [s.strip().lstrip("-").strip() for s in m.group(1).splitlines() if s.strip()]
     dirs: list[str] = []
-    sec = re.search(r"^## Layout\n(.*?)^## ", text, re.S | re.M)
-    for line in (sec.group(1) if sec else "").splitlines():
+    for line in (profile_rules.section(text, "Layout") or "").splitlines():
         m = re.match(r"-\s*([\w-]+):\s*(.*)$", line.strip())
         if not m or m.group(1) == "ignore":
             continue
@@ -70,15 +73,14 @@ def read_meta(root: Path) -> dict:
         return (m.group(1) or "").strip() if m else ""
 
     roles: dict[str, bool] = {}
-    sec = re.search(r"^## Layout\n(.*?)^## ", text, re.S | re.M)
-    for line in (sec.group(1) if sec else "").splitlines():
+    for line in (profile_rules.section(text, "Layout") or "").splitlines():
         m = re.match(r"-\s*([\w-]+):\s*(.*)$", line.strip())
         if m and re.sub(r"\([^)]*\)", "", m.group(2)).strip():
             roles[m.group(1)] = True
     filled: dict[str, bool] = {}
     for role in roles:
-        m = re.search(rf"^## {role.capitalize()} checks\n(.*?)(?=^## |\Z)", text, re.S | re.M)
-        body = re.sub(r"<!--.*?-->", "", m.group(1), flags=re.S).strip() if m else ""
+        checks = profile_rules.section(text, f"{role.capitalize()} checks") or ""
+        body = re.sub(r"<!--.*?-->", "", checks, flags=re.S).strip()
         filled[role] = bool(body)
     days = key("review-after-days")
     return {

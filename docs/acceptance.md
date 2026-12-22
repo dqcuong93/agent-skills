@@ -307,6 +307,14 @@ Review of the branch (same day): the first `/qa:finish` on this change failed it
 
 Not verified: a theme cookie and `auth-command` through `/qa:finish`, a page over an image or gradient (`unverified` contrast), Opus.
 
+## Finish gate in interactive sessions (2026-12-22, 0.8.1)
+
+Found by a whole-repo review: the gate was off in interactive sessions. `/qa:review` runs there as a background task, and its `task-notification` user line was taken for a new prompt. Every earlier headless run passed because no background task ended during it. Replayed on the real session's transcript: the old code lost the finish at the notification, the new code keeps it.
+
+Claude Code 2.1.355, Claude Sonnet, `evals/finish-gate`, one run each: a `gate blocks=0`; b `gate blocks=1`, first line `NOT FINISHED: reviewer stub-reviewer not run (…)`. b again with a background agent started first: no block while it ran, one block 3 seconds after its notification, same first line.
+
+Not verified: an interactive session with 0.8.1 installed and a required reviewer; that a forked skill, not only a background agent, is listed in `background_tasks` as `subagent` (if it is not, the gate blocks once early, while the review runs).
+
 ## Still open
 
 - `evals/pre-existing` variant c: the stray `Pre-existing CRITICAL` line for a counted finding came back once on 0.7.1 (Sonnet).
