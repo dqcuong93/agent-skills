@@ -1,9 +1,10 @@
 """Print, per stream-json run, the cost, how often the gate blocked, and the report's gate lines.
 
 The block count is the number of `Stop hook feedback:` user lines carrying the gate's reason in the
-session transcript, found by session id under ~/.claude/projects. Read the full results by hand as well.
+session transcript, found by session id under $CLAUDE_CONFIG_DIR/projects (default ~/.claude). Read the full results by hand as well.
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -15,7 +16,7 @@ for path in sys.argv[1:]:
     msgs = [json.loads(x) for x in raw.splitlines() if x.strip()]
     result = next((m for m in reversed(msgs) if m.get("type") == "result"), {})
     sid = result.get("session_id", "")
-    transcripts = list((Path.home() / ".claude" / "projects").glob(f"*/{sid}.jsonl")) if sid else []
+    transcripts = list((Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects").glob(f"*/{sid}.jsonl")) if sid else []
     blocks = "?"
     if transcripts:
         lines = [json.loads(x) for x in transcripts[0].read_text().splitlines() if x.strip()]

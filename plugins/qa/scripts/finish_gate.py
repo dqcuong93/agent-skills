@@ -5,7 +5,10 @@ Registered in the frontmatter of skills/finish/SKILL.md. Reads the hook input on
 (`transcript_path`, `stop_hook_active`, `cwd`) and prints a block decision, or nothing:
 
 - acts only when the latest real user prompt of the main transcript is the `<plugin>:finish`
-  invocation (the hook stays registered for the rest of the session);
+  invocation (the hook stays registered for the rest of the session); a background task's
+  notification is not a prompt;
+- waits while a subagent (the forked review) still runs: its end starts a new turn and a new Stop;
+- without a profile it allows the stop and tells the user so;
 - required reviewers are the `## Finish` → `reviewers:` entries of `.claude/project-profile.md`
   whose paths match a changed file. Changed files follow finish's § Change scope: uncommitted
   changes plus `git diff <default>...HEAD`, `<default>` from `origin/HEAD`, else `main`, else
@@ -33,11 +36,13 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import profile_rules  # noqa: E402  (sibling module, stdlib only)
 import visual_rules  # noqa: E402  (sibling module, stdlib only)
 
 PLUGIN_JSON = Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json"
 WAIT_ENV = "QA_FINISH_GATE_WAIT"
 REASON = "Profile reviewer(s) not run: {}. Run them, merge their findings, then finish."
+SKIPPED = "qa finish gate skipped: no .claude/project-profile.md, so no reviewer or visual check is enforced."
 
 
 def finish_name() -> str:
@@ -58,12 +63,12 @@ def _clean(text: str) -> str:
 
 def reviewer_entries(profile_text: str) -> list[tuple[list[str], str]]:
     """`(paths, skill)` for each `reviewers:` entry of the profile's `## Finish` section."""
-    sec = re.search(r"^## Finish\n(.*?)(?=^## |\Z)", profile_text, re.S | re.M)
-    if not sec:
+    sec = profile_rules.section(profile_text, "Finish")
+    if sec is None:
         return []
     raw: list[str] = []
     inside = False
-    for line in sec.group(1).splitlines():
+    for line in sec.splitlines():
         top = re.match(r"-\s*([\w-]+):\s*(.*)$", line)
         if top:
             inside = top.group(1) == "reviewers"
@@ -73,7 +78,7 @@ def reviewer_entries(profile_text: str) -> list[tuple[list[str], str]]:
             raw.extend(line.strip()[1:].split(";"))
     entries: list[tuple[list[str], str]] = []
     for item in raw:
-        parts = visual_rules.SEPARATOR.split(item.strip(), maxsplit=1)
+        parts = profile_rules.SEPARATOR.split(item.strip(), maxsplit=1)
         if len(parts) != 2:
             continue
         paths = [p for p in (_clean(x) for x in _clean(parts[0]).split(",")) if p]
@@ -86,7 +91,7 @@ def reviewer_entries(profile_text: str) -> list[tuple[list[str], str]]:
 def required_reviewers(profile_text: str, changed: list[str]) -> list[str]:
     names: list[str] = []
     for paths, skill in reviewer_entries(profile_text):
-        if skill not in names and any(visual_rules.matches(p, f) for p in paths for f in changed):
+        if skill not in names and any(profile_rules.matches(p, f) for p in paths for f in changed):
             names.append(skill)
     return names
 
@@ -100,16 +105,22 @@ def _git(root: Path, *args: str) -> str | None:
 
 
 def changed_files(root: Path) -> list[str]:
-    status = _git(root, "status", "--porcelain", "--untracked-files=normal")
+    status = _git(root, "status", "--porcelain", "-z", "--untracked-files=normal")
     if status is None:
         return []
-    files = {line[3:].split(" -> ")[-1].strip('"') for line in status.splitlines() if len(line) > 3}
+    files: set[str] = set()
+    entries = iter(status.split("\0"))  # -z: names are not quoted, and a rename's old name is the next entry
+    for entry in entries:
+        if len(entry) > 3:
+            files.add(entry[3:])
+            if "R" in entry[:2] or "C" in entry[:2]:
+                next(entries, None)
     head = _git(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
     candidates = [head.strip()] if head and head.strip() else ["main", "master"]
     for base in candidates:
         if _git(root, "rev-parse", "--verify", "--quiet", base) is not None:
-            diff = _git(root, "diff", "--name-only", f"{base}...HEAD")
-            files.update(x for x in (diff or "").splitlines() if x)
+            diff = _git(root, "diff", "--name-only", "-z", f"{base}...HEAD")
+            files.update(x for x in (diff or "").split("\0") if x)
             break
     return sorted(files)
 
@@ -144,7 +155,11 @@ def _skill_uses(line: dict) -> list[dict]:
 
 
 def _is_prompt(line: dict) -> bool:
+    """A line the user typed. Claude Code also writes user lines itself (a finished background task), with another
+    `origin.kind`; older versions write no `origin`."""
     if line.get("type") != "user" or line.get("isMeta"):
+        return False
+    if (line.get("origin") or {}).get("kind", "human") != "human":
         return False
     blocks = [b for b in _blocks(line) if isinstance(b, dict)]
     return bool(blocks) and not any(b.get("type") == "tool_result" for b in blocks)
@@ -200,7 +215,7 @@ def visual_reason(root: Path, profile_text: str, changed: list[str], since: str 
         return None
     mtimes = []
     for rel in (f for entry in changed for f in _files(root, entry)):
-        if any(visual_rules.matches(p, rel) for p in cfg.paths):
+        if any(profile_rules.matches(p, rel) for p in cfg.paths):
             try:
                 mtimes.append((root / rel).stat().st_mtime)
             except OSError:  # deleted in this change: nothing left to render
@@ -219,10 +234,14 @@ def main() -> int:
     since = latest_finish(read_lines(transcript), finish_name())
     if since is None:
         return 0
-    root = Path(data.get("cwd") or os.getcwd())
+    if any(t.get("type") == "subagent" and t.get("status") == "running" for t in data.get("background_tasks") or []):
+        return 0  # its end starts a new turn, and this hook runs again
+    cwd = Path(data.get("cwd") or os.getcwd())
+    root = Path((_git(cwd, "rev-parse", "--show-toplevel") or "").rstrip("\n") or cwd)
     try:
         profile = (root / ".claude" / "project-profile.md").read_text(encoding="utf-8")
     except OSError:
+        print(json.dumps({"systemMessage": SKIPPED}))
         return 0
     changed = changed_files(root)
     required = required_reviewers(profile, changed)

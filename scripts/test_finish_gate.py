@@ -101,9 +101,9 @@ def transcript(path: Path, lines: list[dict], garbage: bool = False) -> Path:
     return path
 
 
-def run_gate(cwd: Path, transcript_path: Path, active: bool = False) -> tuple[int, str]:
+def run_gate(cwd: Path, transcript_path: Path, active: bool = False, **extra) -> tuple[int, str]:
     payload = {"transcript_path": str(transcript_path), "stop_hook_active": active, "cwd": str(cwd),
-               "hook_event_name": "Stop"}
+               "hook_event_name": "Stop", **extra}
     env = {**os.environ, "QA_FINISH_GATE_WAIT": "0"}
     proc = subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps(payload), capture_output=True,
                           text=True, env=env, cwd=cwd)
@@ -222,6 +222,41 @@ class GateTests(unittest.TestCase):
         transcript(self.main, [prompt("finish it", 1), *ran("qa:finish", 2, "c0"), *ran("qa:review", 3, "c1")])
         self.blocks(root, "ui-ux-pro-max")
 
+    def test_background_notification_after_finish_still_blocks(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        note = {**prompt("<task-notification>\n<status>completed</status>", 4), "origin": {"kind": "task-notification"}}
+        transcript(self.main, [{**finish_cmd(1), "origin": {"kind": "human"}}, *ran("qa:review", 2, "c1"), note])
+        self.blocks(root, "ui-ux-pro-max")
+
+    def test_running_subagent_defers_the_block(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        transcript(self.main, [finish_cmd(1)])
+        task = {"id": "a1", "type": "subagent", "status": "running"}
+        self.assertEqual(run_gate(root, self.main, background_tasks=[task]), (0, ""))
+        for other in ({**task, "status": "completed"}, {**task, "type": "shell"}):
+            self.assertIn("block", run_gate(root, self.main, background_tasks=[other])[1], other)
+
+    def test_session_in_a_subfolder_still_blocks(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        transcript(self.main, [finish_cmd(1)])
+        self.blocks(root / "fe", "ui-ux-pro-max")
+
+    def test_no_profile_says_the_gate_was_skipped(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"], profile=None)
+        transcript(self.main, [finish_cmd(1)])
+        out = json.loads(run_gate(root, self.main)[1])
+        self.assertNotIn("decision", out)
+        self.assertIn("project-profile.md", out["systemMessage"])
+
+    def test_changed_files_non_ascii_rename_and_committed(self) -> None:
+        root = project(self.tmp, ["fe/hồ sơ.vue"])
+        git(root, "mv", "README.md", "ĐỌC.md")
+        self.assertEqual(load_module().changed_files(root), ["fe/", "ĐỌC.md"])
+        git(root, "checkout", "-q", "-b", "feature/x")
+        git(root, "add", "fe/hồ sơ.vue")
+        git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "x")
+        self.assertIn("fe/hồ sơ.vue", load_module().changed_files(root))
+
     def test_fail_open_inputs(self) -> None:
         with self.subTest("missing transcript"):
             root = project(self.tmp, ["fe/a.vue"])
@@ -229,14 +264,13 @@ class GateTests(unittest.TestCase):
         with self.subTest("garbage line is skipped, the rest is read"):
             transcript(self.main, [finish_cmd(1), *ran("qa:review", 2, "c1")], garbage=True)
             self.blocks(root, "ui-ux-pro-max")
-        for name, profile in (("no profile", None), ("empty reviewers", PROFILE.replace(
-                "`fe/` — `ui-ux-pro-max:ui-ux-pro-max`; `docs/**` — `doc-review`", ""))):
-            with self.subTest(name):
-                sub = self.tmp / name.replace(" ", "-")
-                sub.mkdir()
-                root = project(sub, ["fe/a.vue"], profile)
-                transcript(self.main, [finish_cmd(1)])
-                self.passes(root)
+        with self.subTest("empty reviewers"):
+            sub = self.tmp / "empty-reviewers"
+            sub.mkdir()
+            root = project(sub, ["fe/a.vue"], PROFILE.replace(
+                "`fe/` — `ui-ux-pro-max:ui-ux-pro-max`; `docs/**` — `doc-review`", ""))
+            transcript(self.main, [finish_cmd(1)])
+            self.passes(root)
         with self.subTest("not a git repo"):
             plain = self.tmp / "plain"
             write(plain / ".claude" / "project-profile.md", PROFILE)

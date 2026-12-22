@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -105,6 +106,13 @@ def main() -> int:
     checks += 1
     if re.search(r"^model:", skill_text.split("\n---", 1)[0], re.M):
         fails.append("review: SKILL.md pins a model; the fork must inherit the session's model (benchmark 2026-12-18)")
+
+    version = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())["version"]
+    for doc in ("README.md", "docs/USAGE.md"):
+        pins = re.findall(r'"repo": "dqcuong93/agent-skills", "ref": "v([\d.]+)"', (ROOT / doc).read_text())
+        checks += 1
+        if pins != [version]:
+            fails.append(f"install pin: {doc} pins {pins or 'nothing'}, plugin.json is {version}")
 
     if BANNED.is_file():
         words = [w.strip().lower() for w in BANNED.read_text().splitlines() if w.strip()]

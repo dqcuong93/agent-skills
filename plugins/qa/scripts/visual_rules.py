@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared rules of the visual check: the profile's `## Visual` section, path matching, fault ids, waivers,
+"""Shared rules of the visual check: the profile's `## Visual` section, fault ids, waivers,
 and the block decision the /qa:finish Stop hook makes.
 
 Used by `finish_gate.py` (the hook) and `visual_check.py` (the Playwright runner). Runs live in
@@ -16,16 +16,18 @@ Stdlib only, Python 3.10+.
 from __future__ import annotations
 
 import datetime as dt
-import fnmatch
 import hashlib
 import json
 import re
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import profile_rules  # noqa: E402  (sibling module, stdlib only)
+
 NOT_RUN = "Visual check not run after the last frontend change."
-SEPARATOR = re.compile(r"\s+(?:—|--|-)\s+")
 
 
 @dataclass
@@ -43,24 +45,14 @@ def _value(text: str) -> str:
     return re.sub(r"\s+#\s.*$", "", text).replace("`", "").strip()
 
 
-def matches(pattern: str, path: str) -> bool:
-    """The profile path rule: a path with `*` is a glob, otherwise a file or a directory prefix."""
-    pattern = pattern.removeprefix("./")
-    if "*" in pattern:
-        return fnmatch.fnmatchcase(path, pattern)
-    if pattern in ("", "."):
-        return True
-    return path == pattern or path.startswith(pattern.rstrip("/") + "/")
-
-
 def parse_visual(profile_text: str) -> VisualConfig | None:
     """The profile's `## Visual` section, or None when it is absent."""
-    sec = re.search(r"^## Visual\n(.*?)(?=^## |\Z)", profile_text, re.S | re.M)
-    if not sec:
+    sec = profile_rules.section(profile_text, "Visual")
+    if sec is None:
         return None
     cfg = VisualConfig()
     key = ""
-    for line in sec.group(1).splitlines():
+    for line in sec.splitlines():
         top = re.match(r"-\s*([\w-]+):\s*(.*)$", line)
         sub = re.match(r"\s+-\s+(.*)$", line)
         if top:
@@ -112,7 +104,7 @@ def parse_waivers(text: str) -> dict[str, str]:
         m = re.match(r"\s*(?:-\s+)?`([^`]+)`(.*)$", line)
         if not m:
             continue
-        parts = SEPARATOR.split(" " + m.group(2).strip(), maxsplit=1)
+        parts = profile_rules.SEPARATOR.split(" " + m.group(2).strip(), maxsplit=1)
         reason = parts[1].strip() if len(parts) == 2 else ""
         if reason:
             out[m.group(1).strip()] = reason

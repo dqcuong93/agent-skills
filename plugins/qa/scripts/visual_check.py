@@ -40,6 +40,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import profile_rules  # noqa: E402  (sibling module, stdlib only)
 import visual_rules  # noqa: E402  (sibling module, stdlib only)
 
 WIDTHS = (375, 1440)
@@ -68,7 +69,7 @@ def baseline_blocker(root: Path, paths: list[str]) -> str | None:
     if (_git(root, "status", "--porcelain", "--untracked-files=no") or "").strip():
         return "uncommitted changes; run --baseline on a clean checkout of the default branch"
     untracked = (_git(root, "ls-files", "-z", "--others", "--exclude-standard") or "").split("\0")
-    new = [f for f in untracked if f and any(visual_rules.matches(p, f) for p in paths)]
+    new = [f for f in untracked if f and any(profile_rules.matches(p, f) for p in paths)]
     if new:
         return f"untracked files the visual check covers: {', '.join(new[:5])}; commit or move them first"
     head = (_git(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") or "").strip()

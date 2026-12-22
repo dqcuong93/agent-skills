@@ -142,6 +142,14 @@ class DriftTest(unittest.TestCase):
         self.profile("python", "- backend: .\n", front="confirmed: 2026-10-01\nplugin: 0.4.0\n")
         self.assertNotIn("PROFILE", " ".join(self.run_drift()))
 
+    def test_layout_as_the_last_section_is_read(self) -> None:
+        write(self.proj / "ops" / "pyproject.toml", '[project]\ndependencies = ["django>=5"]\n')
+        write(self.proj / ".claude" / "project-profile.md",
+              "---\nstacks: []\nconfirmed: 2026-10-01\n---\n\n# Project profile\n\n## Layout\n\n- ops: ops/\n")
+        out = "\n".join(self.run_drift())
+        self.assertIn("GAP layer ops", out)
+        self.assertIn("django", out)
+
     def test_gap_for_layer_without_checklist_or_profile_checks(self) -> None:
         write(self.proj / "pyproject.toml", "[project]\n")
         write(self.plugin / "skills" / "review" / "references" / "backend.md", "# B\n")
