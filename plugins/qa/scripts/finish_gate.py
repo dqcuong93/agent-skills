@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stop hook for /qa:finish: block the stop while a required profile reviewer has not run.
+"""Stop hook for /qa:finish: block the stop while a required reviewer or the visual check has not run.
 
 Registered in the frontmatter of skills/finish/SKILL.md. Reads the hook input on stdin
 (`transcript_path`, `stop_hook_active`, `cwd`) and prints a block decision, or nothing:
@@ -12,6 +12,10 @@ Registered in the frontmatter of skills/finish/SKILL.md. Reads the hook input on
   `master`. A path with `*` is a glob, otherwise a directory prefix (review's step 2 rule);
 - a reviewer ran when a `Skill` call to it, made after that invocation and not answered with an
   error, is in the main transcript or in one of the session's `subagents/*.jsonl` (forks).
+- the visual check is required when the profile has a `## Visual` section and a changed file matches
+  its `paths`; it blocks while no run started after the newest such change, or while a fault or a
+  page that did not render is neither fixed nor waived (`visual_rules.block_reason`). Both reasons
+  go in one block message.
 
 It fails open: any error or missing input allows the stop, and with `stop_hook_active` set
 (it already blocked once) it allows the stop, so it never traps a session.
@@ -20,7 +24,6 @@ Stdlib only, Python 3.10+.
 
 from __future__ import annotations
 
-import fnmatch
 import json
 import os
 import re
@@ -29,10 +32,12 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import visual_rules  # noqa: E402  (sibling module, stdlib only)
+
 PLUGIN_JSON = Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json"
 WAIT_ENV = "QA_FINISH_GATE_WAIT"
 REASON = "Profile reviewer(s) not run: {}. Run them, merge their findings, then finish."
-SEPARATOR = re.compile(r"\s+(?:—|--|-)\s+")
 
 
 def finish_name() -> str:
@@ -68,7 +73,7 @@ def reviewer_entries(profile_text: str) -> list[tuple[list[str], str]]:
             raw.extend(line.strip()[1:].split(";"))
     entries: list[tuple[list[str], str]] = []
     for item in raw:
-        parts = SEPARATOR.split(item.strip(), maxsplit=1)
+        parts = visual_rules.SEPARATOR.split(item.strip(), maxsplit=1)
         if len(parts) != 2:
             continue
         paths = [p for p in (_clean(x) for x in _clean(parts[0]).split(",")) if p]
@@ -78,19 +83,10 @@ def reviewer_entries(profile_text: str) -> list[tuple[list[str], str]]:
     return entries
 
 
-def _matches(pattern: str, path: str) -> bool:
-    pattern = pattern.removeprefix("./")
-    if "*" in pattern:
-        return fnmatch.fnmatchcase(path, pattern)
-    if pattern in ("", "."):
-        return True
-    return path == pattern or path.startswith(pattern.rstrip("/") + "/")
-
-
 def required_reviewers(profile_text: str, changed: list[str]) -> list[str]:
     names: list[str] = []
     for paths, skill in reviewer_entries(profile_text):
-        if skill not in names and any(_matches(p, f) for p in paths for f in changed):
+        if skill not in names and any(visual_rules.matches(p, f) for p in paths for f in changed):
             names.append(skill)
     return names
 
@@ -189,6 +185,29 @@ def _missing(transcript: Path, since: str, required: list[str]) -> list[str]:
     return [r for r in required if not any(same_skill(r, c) for c in called)]
 
 
+def _files(root: Path, rel: str) -> list[str]:
+    """`rel`, or the files under it when git reports a whole untracked directory (`fe/new/`)."""
+    if not rel.endswith("/"):
+        return [rel]
+    listed = _git(root, "ls-files", "-z", "--others", "--exclude-standard", "--", rel)
+    return [f for f in (listed or "").split("\0") if f]
+
+
+def visual_reason(root: Path, profile_text: str, changed: list[str], since: str | None = None) -> str | None:
+    """The visual check's block reason, or None (no `## Visual`, nothing it covers changed, or clean)."""
+    cfg = visual_rules.parse_visual(profile_text)
+    if cfg is None:
+        return None
+    mtimes = []
+    for rel in (f for entry in changed for f in _files(root, entry)):
+        if any(visual_rules.matches(p, rel) for p in cfg.paths):
+            try:
+                mtimes.append((root / rel).stat().st_mtime)
+            except OSError:  # deleted in this change: nothing left to render
+                continue
+    return visual_rules.block_reason(visual_rules.runs_root(root), max(mtimes) if mtimes else None,
+                                     since=visual_rules.iso_seconds(since) if since else None, root=root)
+
 def main() -> int:
     try:
         data = json.loads(sys.stdin.read())
@@ -205,18 +224,21 @@ def main() -> int:
         profile = (root / ".claude" / "project-profile.md").read_text(encoding="utf-8")
     except OSError:
         return 0
-    required = required_reviewers(profile, changed_files(root))
-    if not required:
-        return 0
-    missing = _missing(transcript, since, required)
+    changed = changed_files(root)
+    required = required_reviewers(profile, changed)
+    missing = _missing(transcript, since, required) if required else []
     if missing:
         try:
             time.sleep(float(os.environ.get(WAIT_ENV, "1.0")))
         except ValueError:
             time.sleep(1.0)
         missing = _missing(transcript, since, required)
-    if missing:
-        print(json.dumps({"decision": "block", "reason": REASON.format(", ".join(missing))}))
+    reasons = [REASON.format(", ".join(missing))] if missing else []
+    visual = visual_reason(root, profile, changed, since)
+    if visual:
+        reasons.append(visual)
+    if reasons:
+        print(json.dumps({"decision": "block", "reason": " ".join(reasons)}))
     return 0
 
 

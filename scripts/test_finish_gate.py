@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -245,6 +246,99 @@ class GateTests(unittest.TestCase):
         with self.subTest("stdin not json"):
             proc = subprocess.run([sys.executable, str(SCRIPT)], input="nope", capture_output=True, text=True)
             self.assertEqual((proc.returncode, proc.stdout), (0, ""))
+
+
+VISUAL_PROFILE = PROFILE.replace("## Severity overrides", """## Visual
+
+- paths: `fe/`
+- base-url: http://localhost:8080
+
+## Severity overrides""")
+
+
+def write_run(root: Path, finished: float, faults: tuple[str, ...] = ()) -> None:
+    """A visual-check manifest under `<git common dir>/qa-visual`, one result for `/` at 375 light."""
+    run = root / ".git" / "qa-visual" / f"run-{finished}"
+    res = {"url": "/", "width": 375, "theme": "light", "status": "ok", "detail": "",
+           "faults": [{"id": f, "check": "contrast"} for f in faults]}
+    write(run / "manifest.json", json.dumps({"root": str(root), "started": finished - 1, "finished": finished,
+                                             "results": [res], "unverified": 0}))
+
+
+class VisualGateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.main = self.tmp / "projects" / "sess.jsonl"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def reviewed(self, changed: list[str], profile: str = VISUAL_PROFILE) -> Path:
+        root = project(self.tmp, changed, profile)
+        transcript(self.main, [finish_cmd(1), *ran("ui-ux-pro-max:ui-ux-pro-max", 2, "c1")])
+        return root
+
+    def reason(self, root: Path, active: bool = False) -> str:
+        code, out = run_gate(root, self.main, active)
+        self.assertEqual(code, 0)
+        return json.loads(out)["reason"] if out else ""
+
+    def test_visual_absent_section_passes(self) -> None:
+        self.assertEqual(self.reason(self.reviewed(["fe/a.vue"], PROFILE)), "")
+
+    def test_visual_no_run_blocks(self) -> None:
+        self.assertIn("Visual check not run", self.reason(self.reviewed(["fe/a.vue"])))
+
+    def test_visual_clean_run_passes(self) -> None:
+        root = self.reviewed(["fe/a.vue"])
+        write_run(root, time.time() + 60)
+        self.assertEqual(self.reason(root), "")
+
+    def test_visual_unwaived_fault_blocks(self) -> None:
+        root = self.reviewed(["fe/a.vue"])
+        write_run(root, time.time() + 60, ("abc123",))
+        self.assertIn("abc123", self.reason(root))
+
+    def test_visual_and_reviewer_one_message(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"], VISUAL_PROFILE)
+        transcript(self.main, [finish_cmd(1), *ran("qa:review", 2, "c1")])
+        reason = self.reason(root)
+        self.assertIn("ui-ux-pro-max", reason)
+        self.assertIn("Visual check not run", reason)
+
+    def test_visual_unmatched_path_passes(self) -> None:
+        root = project(self.tmp, ["be/x.py"], VISUAL_PROFILE)
+        transcript(self.main, [finish_cmd(1)])
+        self.assertEqual(self.reason(root), "")
+
+    def test_deleted_changed_file_ignored(self) -> None:
+        root = self.reviewed([])
+        write(root / "fe" / "gone.vue", "x\n")
+        git(root, "add", "fe/gone.vue")
+        git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "add")
+        (root / "fe" / "gone.vue").unlink()
+        self.assertEqual(self.reason(root), "")
+
+    def test_visual_edit_inside_untracked_dir_counts(self) -> None:
+        root = self.reviewed([])
+        new = root / "fe" / "new" / "A.vue"
+        write(new, "x\n")
+        write_run(root, time.time() + 60)
+        os.utime(new, (time.time() + 120, time.time() + 120))
+        self.assertIn("Visual check not run", self.reason(root))
+
+    def test_visual_ignored_file_in_untracked_dir_does_not_count(self) -> None:
+        root = self.reviewed([])
+        write(root / "fe" / ".gitignore", "cache/\n")
+        write(root / "fe" / "A.vue", "x\n")
+        write(root / "fe" / "cache" / "dep.js", "x\n")
+        write_run(root, time.time() + 60)
+        os.utime(root / "fe" / "cache" / "dep.js", (time.time() + 120, time.time() + 120))
+        self.assertEqual(self.reason(root), "")
+
+    def test_visual_stop_hook_active_passes(self) -> None:
+        self.assertEqual(self.reason(self.reviewed(["fe/a.vue"]), active=True), "")
 
 
 class PureFunctionTests(unittest.TestCase):

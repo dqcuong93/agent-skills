@@ -280,6 +280,33 @@ Conclusion: the model, not the skill text, drives the result; 0.7.0 on Opus cost
 
 `sweep.py` on two other local repos (25 and 40 commits): plain words flooded the output (142 records) until identifiers had to look like code names (snake_case, camelCase, a digit), literals like a label or route, and a name that is still a file name counted as alive; then 2 records, both real. Not run headless yet: the "Third-party claims" item, `/qa:finish` end to end with `--no-tests`, and its squash message for an already-committed change.
 
+## Visual check (2026-12-22)
+
+0.8.0, Claude Sonnet, renamed copy `qadev`, `/qadev:finish --no-ask`. Scratch repo with a profile `## Visual` (`paths: site/`, a local `python3 -m http.server`, themes `media light` / `media dark`, one page). `site/page.html` is the `evals/visual-check` fixture (one fault per check, plus dark-only contrast); the change adds an HTML comment, so every fault is pre-existing.
+
+| Variant | Tools | Result |
+|---|---|---|
+| a | `Bash(uv run *)` disallowed | gate blocks=1 (`Visual check not run after the last frontend change.`); the reply's first line is `NOT FINISHED: visual check not run (…)`; $0.30 |
+| b, first run | all allowed | the check ran, the agent read both sheets and all 28 crops, then could not write `.git/qa-visual/waivers.md`: Claude Code's Write tool refuses paths under `.git/`, and the agent declined to go around it with the shell; gate blocks=1, reply `NOT FINISHED: visual faults left (…)`; $0.42 |
+| b, after `--waive` | all allowed | the agent waived all 28 as `pre-existing: <element>, untouched by this change` through `visual_check.py --waive`; gate blocks=0; `Visual:` line names the page, widths, themes, 0 fixed, 28 waived, and what the sheets showed; $0.51 |
+
+Fix from the first b run: the runner writes waivers (`visual_check.py --waive <id or url> "<reason>"`, `visual_rules.add_waiver`, 3 unit tests). The local eval `evals/visual-check/run.sh` passes (each check found once per width/theme, none on the clean page) and fails when `expected.json` is changed.
+
+Noise cut after a look at a real site: SVG text, a tight line-height, an inline button in a paragraph, a marquee and an sr-only table head no longer report a fault. Each is in `fixture/clean.html`; the eval passes.
+
+Fixing new faults, with a baseline (same day, Claude Sonnet, `/qadev:finish --no-ask`, two runs per round): a one-page static site with 2 old faults (4 ids over the two widths), waived by a real `--baseline` run on `main`; `--baseline` on the feature branch was refused. The branch adds a sale notice with low-contrast 11px text.
+
+| Round | Result |
+|---|---|
+| 1 | 2/2 fixed every new fault, re-ran the page, found the `lone-word` fault the bigger text caused, fixed it and re-ran again; no new fault waived; gate blocks=0; $0.38 and $0.51. Both runs hit the same three runner defects (below) |
+| 2, after the fixes | 2/2 the same outcome, with no waiver added on top of the baseline; gate blocks=0; $0.28 and $0.30 |
+
+Runner defects fixed between the rounds: several `--waive` in one command kept only the last one and said nothing; the crop was centred on the block's full width, so at 1440 it showed empty background instead of the text; a fault with a waiver was printed like a new one, so the agent waived the baseline again (now `[waived: <reason>]`). Two unit tests and a box-width check in the eval cover them.
+
+Review of the branch (same day): the first `/qa:finish` on this change failed it. Fixed, each with a unit test or an eval case: a fault scrolled out of its own container crashed the run while cropping, so no manifest was written; `scroll-behavior: smooth` made the contrast check measure off-screen text; an `(auth)` page given as a full url or with a query loaded without cookies, and an `(auth)` page redirected to a login page counted as clean (now `not run (auth)`); a git-ignored file in an untracked directory counted as a change; an edit during a run counted as checked; an unknown theme line ended in a traceback; two urls with one path shared a screenshot name; `--baseline` ran with untracked files under `paths`. A local server with a session cookie, runner only: with a valid `auth-command` the page and its full url with a query rendered; with an expired cookie both were `not run (auth): redirected to /login/`.
+
+Not verified: a theme cookie and `auth-command` through `/qa:finish`, a page over an image or gradient (`unverified` contrast), Opus.
+
 ## Still open
 
 - `evals/pre-existing` variant c: the stray `Pre-existing CRITICAL` line for a counted finding came back once on 0.7.1 (Sonnet).
