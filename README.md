@@ -116,7 +116,8 @@ Known gaps:
 claude plugin validate . --strict
 claude plugin validate ./plugins/qa --strict
 python3 scripts/check-plugin.py                         # structure + optional local .banned-words scan
-python3 -m unittest discover -s scripts -p 'test_*.py'  # tests of the drift script
+uvx ruff@0.17.8 check .                                 # lint, same version as CI
+python3 -m unittest discover -s scripts -p 'test_*.py'  # script tests (Python 3.11+)
 claude --plugin-dir ./plugins/qa                        # load the working copy in a session
 ```
 

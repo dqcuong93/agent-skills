@@ -27,9 +27,9 @@ scripts/test_finish_gate.py                unit tests for finish_gate.py (also i
 scripts/test_sweep.py                      unit tests for sweep.py (also in CI)
 scripts/test_visual_rules.py               unit tests for visual_rules.py (also in CI)
 git_conventions/                           pre-commit hooks: rules.py (pure checks) + cli.py (entry points)
-.pre-commit-hooks.yaml + pyproject.toml    hook manifest + packaging (pre-commit installs the repo with pip)
+.pre-commit-hooks.yaml + pyproject.toml    hook manifest + packaging (pre-commit installs the repo with pip); ruff config
 scripts/test_git_conventions.py            unit tests for git_conventions (also in CI)
-.github/workflows/validate.yml             claude plugin validate --strict, check-plugin.py, unit tests
+.github/workflows/validate.yml             claude plugin validate --strict, check-plugin.py, ruff, unit tests on Python 3.11 and 3.14
 evals/pre-existing/                        regression eval for new/pre-existing labels (fixture, setup.py, run.sh)
 evals/dry/                                 eval: duplicated copy and calculation graded WARNING
 evals/finish-gate/                         eval: reviewer gate passes when the reviewer ran, blocks once when not
@@ -41,7 +41,7 @@ docs/acceptance.md                         headless acceptance results and what 
 
 ## Before changing a skill
 
-1. `claude plugin validate . --strict`, `claude plugin validate ./plugins/qa --strict`, and `python3 scripts/check-plugin.py`.
+1. `claude plugin validate . --strict`, `claude plugin validate ./plugins/qa --strict`, `python3 scripts/check-plugin.py`, and `uvx ruff@0.17.8 check .` (same version as CI).
 2. Behaviour changes need a real run, not just a read-through (see "Testing").
 3. Bump `version` in `plugin.json` when a release should reach users; tag `vX.Y.Z`.
 

@@ -157,7 +157,7 @@ class DriftTest(unittest.TestCase):
         out = self.run_drift()
         self.assertIn("GAP layer ops (no checklist in the plugin and no profile checks)", out)
         self.assertNotIn("GAP layer backend (no checklist in the plugin and no profile checks)", out)
-        self.assertFalse(any(l.startswith("GAP layer tests") or l.startswith("GAP layer ignore") for l in out))
+        self.assertFalse(any(line.startswith(("GAP layer tests", "GAP layer ignore")) for line in out))
         self.profile("python", "- backend: .\n- ops: ops/\n", extra="## Ops checks\n\n- Rotate keys.\n")
         self.assertNotIn("GAP layer ops (no checklist in the plugin and no profile checks)", self.run_drift())
 

@@ -18,7 +18,7 @@ review-after-days: 180
 
 ## Commands
 
-- lint: `python3 scripts/check-plugin.py`
+- lint: `python3 scripts/check-plugin.py`; `uvx ruff@0.17.8 check .` (same version as `.github/workflows/validate.yml`)
 - format-check:
 - typecheck:
 - test: `python3 -m unittest discover -s scripts -p 'test_*.py'`
