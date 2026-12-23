@@ -315,6 +315,14 @@ Claude Code 2.1.355, Claude Sonnet, `evals/finish-gate`, one run each: a `gate b
 
 Not verified: an interactive session with 0.8.1 installed and a required reviewer; that a forked skill, not only a background agent, is listed in `background_tasks` as `subagent` (if it is not, the gate blocks once early, while the review runs).
 
+## Finish gate blocks once (2026-12-23, 0.8.2)
+
+Found by `/qa:review` on the 0.8.1 change: after a block, each background task that ended later caused another block, because `stop_hook_active` is false in the turn its notification starts. The same review found the gate off after a compaction and with a file name that is not valid UTF-8; checking the fixes showed it also missed a reviewer whose path lies inside a brand-new untracked folder. A nested-profile lookup for monorepos was tried and dropped the same day: after a `cd` it replaced the root profile, and `drift.py` resolves its paths differently; one profile at the git root is the rule. Each of the four gate faults has a unit test that fails on 0.8.1.
+
+Claude Code 2.1.356, Claude Sonnet, `evals/finish-gate`, one run each: a `gate blocks=0`; b `gate blocks=1`, first line `NOT FINISHED: reviewer stub-reviewer not run (…)`. b again with a background `sleep` started after the block: still `gate blocks=1` after its notification.
+
+Not verified: an interactive session with a required reviewer; the compaction case outside the unit tests.
+
 ## Still open
 
 - `evals/pre-existing` variant c: the stray `Pre-existing CRITICAL` line for a counted finding came back once on 0.7.1 (Sonnet).
