@@ -78,6 +78,11 @@ def meta(n: int) -> dict:
             "message": {"role": "user", "content": [{"type": "text", "text": "Base directory for this skill: x"}]}}
 
 
+def feedback(reason: str, n: int) -> dict:
+    """The line Claude Code writes when a Stop hook blocks."""
+    return {**prompt(f"Stop hook feedback:\n{reason}", n), "isMeta": True}
+
+
 def skill_call(name: str, n: int, call_id: str) -> dict:
     return {"type": "assistant", "timestamp": ts(n), "message": {"role": "assistant", "content": [
         {"type": "tool_use", "id": call_id, "name": "Skill", "input": {"skill": name}}]}}
@@ -228,6 +233,47 @@ class GateTests(unittest.TestCase):
         transcript(self.main, [{**finish_cmd(1), "origin": {"kind": "human"}}, *ran("qa:review", 2, "c1"), note])
         self.blocks(root, "ui-ux-pro-max")
 
+    def test_blocks_once_even_after_a_later_notification(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        note = {**prompt("<task-notification>", 4), "origin": {"kind": "task-notification"}}
+        gate = load_module()
+        for reason in (gate.REASON.format("x"), gate.visual_rules.NOT_RUN, gate.visual_rules.FAULTS + "ab12.",
+                       gate.visual_rules.PAGES + "http://x/."):
+            with self.subTest(reason):
+                transcript(self.main, [finish_cmd(1), feedback(reason, 3), note])
+                self.passes(root)
+        with self.subTest("another hook's feedback does not count"):
+            transcript(self.main, [finish_cmd(1), feedback("Run the linter.", 3), note])
+            self.blocks(root, "ui-ux-pro-max")
+        with self.subTest("a block in an earlier finish does not count"):
+            transcript(self.main, [finish_cmd(1), feedback(gate.REASON.format("x"), 2), finish_cmd(3)])
+            self.blocks(root, "ui-ux-pro-max")
+
+    def test_new_folder_above_the_reviewer_path_still_blocks(self) -> None:
+        root = project(self.tmp, ["web/src/a.vue"], PROFILE.replace("`fe/`", "`web/src/`"))
+        transcript(self.main, [finish_cmd(1)])
+        self.blocks(root, "ui-ux-pro-max")
+
+    def test_compaction_during_finish_still_blocks(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        summary = {**prompt("This session is being continued from a previous conversation", 3), "isCompactSummary": True}
+        transcript(self.main, [finish_cmd(1), *ran("qa:review", 2, "c1"), summary])
+        self.blocks(root, "ui-ux-pro-max")
+
+    def test_profile_in_a_subfolder_does_not_replace_the_root_one(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        write(root / "app" / ".claude" / "project-profile.md", "# Project profile\n")
+        transcript(self.main, [finish_cmd(1)])
+        self.blocks(root / "app", "ui-ux-pro-max")
+
+    @unittest.skipUnless(sys.platform == "linux", "needs a file system that keeps raw bytes in names")
+    def test_file_name_that_is_not_utf8_still_blocks(self) -> None:
+        root = project(self.tmp, ["fe/a.vue"])
+        with open(os.fsencode(root) + b"/caf\xe9.txt", "w") as f:
+            f.write("x")
+        transcript(self.main, [finish_cmd(1)])
+        self.blocks(root, "ui-ux-pro-max")
+
     def test_running_subagent_defers_the_block(self) -> None:
         root = project(self.tmp, ["fe/a.vue"])
         transcript(self.main, [finish_cmd(1)])
@@ -251,7 +297,7 @@ class GateTests(unittest.TestCase):
     def test_changed_files_non_ascii_rename_and_committed(self) -> None:
         root = project(self.tmp, ["fe/hồ sơ.vue"])
         git(root, "mv", "README.md", "ĐỌC.md")
-        self.assertEqual(load_module().changed_files(root), ["fe/", "ĐỌC.md"])
+        self.assertEqual(load_module().changed_files(root), ["fe/hồ sơ.vue", "ĐỌC.md"])
         git(root, "checkout", "-q", "-b", "feature/x")
         git(root, "add", "fe/hồ sơ.vue")
         git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "x")

@@ -8,7 +8,7 @@ Registered in the frontmatter of skills/finish/SKILL.md. Reads the hook input on
   invocation (the hook stays registered for the rest of the session); a background task's
   notification is not a prompt;
 - waits while a subagent (the forked review) still runs: its end starts a new turn and a new Stop;
-- without a profile it allows the stop and tells the user so;
+- without a profile at the git root it allows the stop and tells the user so;
 - required reviewers are the `## Finish` → `reviewers:` entries of `.claude/project-profile.md`
   whose paths match a changed file. Changed files follow finish's § Change scope: uncommitted
   changes plus `git diff <default>...HEAD`, `<default>` from `origin/HEAD`, else `main`, else
@@ -20,8 +20,9 @@ Registered in the frontmatter of skills/finish/SKILL.md. Reads the hook input on
   page that did not render is neither fixed nor waived (`visual_rules.block_reason`). Both reasons
   go in one block message.
 
-It fails open: any error or missing input allows the stop, and with `stop_hook_active` set
-(it already blocked once) it allows the stop, so it never traps a session.
+It fails open: any error or missing input allows the stop. It blocks once per finish: with `stop_hook_active`
+set, or when the transcript already holds its own block after the invocation (a background task that ends
+later starts a new turn, where `stop_hook_active` is false again), it allows the stop. It never traps a session.
 Stdlib only, Python 3.10+.
 """
 
@@ -42,7 +43,8 @@ import visual_rules  # noqa: E402  (sibling module, stdlib only)
 PLUGIN_JSON = Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json"
 WAIT_ENV = "QA_FINISH_GATE_WAIT"
 REASON = "Profile reviewer(s) not run: {}. Run them, merge their findings, then finish."
-SKIPPED = "qa finish gate skipped: no .claude/project-profile.md, so no reviewer or visual check is enforced."
+OWN_REASONS = (REASON.split("{}")[0], visual_rules.NOT_RUN, visual_rules.FAULTS, visual_rules.PAGES)
+SKIPPED = "qa finish gate skipped: no .claude/project-profile.md at the git root, so no reviewer or visual check is enforced."
 
 
 def finish_name() -> str:
@@ -98,14 +100,15 @@ def required_reviewers(profile_text: str, changed: list[str]) -> list[str]:
 
 def _git(root: Path, *args: str) -> str | None:
     try:
-        proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
+        proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False,
+                              encoding="utf-8", errors="surrogateescape")  # -z file names are raw bytes
     except OSError:
         return None
     return proc.stdout if proc.returncode == 0 else None
 
 
 def changed_files(root: Path) -> list[str]:
-    status = _git(root, "status", "--porcelain", "-z", "--untracked-files=normal")
+    status = _git(root, "status", "--porcelain", "-z", "--untracked-files=all")
     if status is None:
         return []
     files: set[str] = set()
@@ -155,9 +158,9 @@ def _skill_uses(line: dict) -> list[dict]:
 
 
 def _is_prompt(line: dict) -> bool:
-    """A line the user typed. Claude Code also writes user lines itself (a finished background task), with another
-    `origin.kind`; older versions write no `origin`."""
-    if line.get("type") != "user" or line.get("isMeta"):
+    """A line the user typed. Claude Code also writes user lines itself: a finished background task, with another
+    `origin.kind` (older versions write no `origin`), and the summary after a compaction."""
+    if line.get("type") != "user" or line.get("isMeta") or line.get("isCompactSummary"):
         return False
     if (line.get("origin") or {}).get("kind", "human") != "human":
         return False
@@ -176,6 +179,18 @@ def latest_finish(main_lines: list[dict], name: str = "qa:finish") -> str | None
         elif any((u.get("input") or {}).get("skill") == name for u in _skill_uses(line)):
             found = line.get("timestamp", "")
     return found
+
+
+def already_blocked(main_lines: list[dict], since: str) -> bool:
+    """True when this hook already blocked the finish that started at `since`."""
+    for line in main_lines:
+        if line.get("type") != "user" or line.get("timestamp", "") < since:
+            continue
+        for b in _blocks(line):
+            text = str(b.get("text", "")) if isinstance(b, dict) else ""
+            if text.startswith("Stop hook feedback:") and any(r in text for r in OWN_REASONS):
+                return True
+    return False
 
 
 def skills_called(lines: list[dict], since: str) -> set[str]:
@@ -200,21 +215,13 @@ def _missing(transcript: Path, since: str, required: list[str]) -> list[str]:
     return [r for r in required if not any(same_skill(r, c) for c in called)]
 
 
-def _files(root: Path, rel: str) -> list[str]:
-    """`rel`, or the files under it when git reports a whole untracked directory (`fe/new/`)."""
-    if not rel.endswith("/"):
-        return [rel]
-    listed = _git(root, "ls-files", "-z", "--others", "--exclude-standard", "--", rel)
-    return [f for f in (listed or "").split("\0") if f]
-
-
 def visual_reason(root: Path, profile_text: str, changed: list[str], since: str | None = None) -> str | None:
     """The visual check's block reason, or None (no `## Visual`, nothing it covers changed, or clean)."""
     cfg = visual_rules.parse_visual(profile_text)
     if cfg is None:
         return None
     mtimes = []
-    for rel in (f for entry in changed for f in _files(root, entry)):
+    for rel in changed:
         if any(profile_rules.matches(p, rel) for p in cfg.paths):
             try:
                 mtimes.append((root / rel).stat().st_mtime)
@@ -231,8 +238,9 @@ def main() -> int:
     if not isinstance(data, dict) or data.get("stop_hook_active") or not data.get("transcript_path"):
         return 0
     transcript = Path(data["transcript_path"])
-    since = latest_finish(read_lines(transcript), finish_name())
-    if since is None:
+    lines = read_lines(transcript)
+    since = latest_finish(lines, finish_name())
+    if since is None or already_blocked(lines, since):
         return 0
     if any(t.get("type") == "subagent" and t.get("status") == "running" for t in data.get("background_tasks") or []):
         return 0  # its end starts a new turn, and this hook runs again

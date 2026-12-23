@@ -28,6 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import profile_rules  # noqa: E402  (sibling module, stdlib only)
 
 NOT_RUN = "Visual check not run after the last frontend change."
+FAULTS = "Visual faults neither fixed nor waived: "
+PAGES = "pages not rendered: "
 
 
 @dataclass
@@ -190,7 +192,7 @@ def block_reason(runs: Path | None, changed_mtime: float | None, since: float | 
                 faults.append(fid)
     parts = []
     if faults:
-        parts.append("Visual faults neither fixed nor waived: " + ", ".join(faults))
+        parts.append(FAULTS + ", ".join(faults))
     if pages:
-        parts.append("pages not rendered: " + ", ".join(pages))
+        parts.append(PAGES + ", ".join(pages))
     return ("; ".join(parts) + ".") if parts else None

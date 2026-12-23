@@ -18,7 +18,7 @@ python3 evals/finish-gate/setup.py /tmp/qa-gate 2     # 2 scratch repos per vari
 evals/finish-gate/run.sh /tmp/qa-gate                  # renamed copy (qadev) of this checkout's plugins/qa, Claude Sonnet
 ```
 
-About $0.20 a run. `summarize.py` prints the cost, the number of gate blocks (`Stop hook feedback:` lines in the session transcript under `~/.claude/projects`), the first line of the report, and its `NOT FINISHED` / `Reviewers` lines.
+About $0.20 a run. `summarize.py` prints the cost, the number of gate blocks (`Stop hook feedback:` lines in the session transcript under `$CLAUDE_CONFIG_DIR/projects`, default `~/.claude/projects`), the first line of the report, and its `NOT FINISHED` / `Reviewers` lines.
 
 ## Expected
 
