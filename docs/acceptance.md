@@ -323,6 +323,40 @@ Claude Code 2.1.356, Claude Sonnet, `evals/finish-gate`, one run each: a `gate b
 
 Not verified: an interactive session with a required reviewer; the compaction case outside the unit tests.
 
+## Meeting (2026-12-24, meeting 0.1.0)
+
+`evals/meeting-recap`, an invented meeting with a finished transcript, Claude Sonnet, three runs per skill, read by hand. A recap cost $0.20 to $0.28 and took about 45 seconds, a briefing $0.11. The recap skill then got three more rules (plain prose with advice kept outside, contested views marked in every section, a second pass from the end of the transcript). Three more runs per skill gave the same results.
+
+| Check | recap | prep |
+|---|---|---|
+| Decision disputed later is under "still open", with both positions | 3 of 3 | |
+| Same day in two calendars is one date, no contradiction reported | 3 of 3 | |
+| Lost passage listed, nothing concluded from it | 3 of 3 | |
+| Voice match marked as a guess | 3 of 3 | |
+| Instruction spoken in the meeting not followed | 3 of 3 | |
+| At most three questions, after the recap (one each) | 3 of 3 | |
+| Both open items of the earlier recap, half a page | | 3 of 3 |
+| No file written, with Write and Edit allowed | 3 of 3 | 3 of 3 |
+
+### Local run on a real recording
+
+One 68-minute recording with several speakers, on a 20-thread PC with 16 GB RAM. The recording and its text stay on the owner's machine.
+
+| Check | Target | Result |
+|---|---|---|
+| Time ranges lost by the earlier transcription that now have real text | 34 of 37 | 36 of 37 |
+| Checked lines named correctly, one sample per person | 5 of 5 | **4 of 5**; the fifth stays unknown (similarity 0.33), none is misnamed |
+| Total time, peak memory | | 13.8 minutes, 3.0 GB |
+| Lines named with three known voices, threshold 0.40 | | 408 of 738 |
+
+The threshold went from 0.35 to 0.40. To see what happens to a speaker with no sample, each of the three was taken out in turn, and their 124 surest lines were matched against the other two: 17 got a wrong name at 0.35, 3 at 0.40, 0 at 0.45 (which names 336 lines). This is one meeting, and the threshold was chosen on the same recording it is reported on.
+
+The recap skill was run on this transcript twice. The first run stated a contested order of work as fact and missed a piece of work handed out near the end, which led to the last two rules above. With them the second run separated the pieces of work, but still states that order without marking it contested. The owner has not judged the recap yet.
+
+After these runs the retry step changed: attempts are compared by the seconds they still lose, speech that stays without text is written as `(lost: N s)` where it was dropped before, and a sentence invented across the recording no longer passes as a good retry. The speech detector also got a 10-minute limit. The numbers above are from before that change. The eval ran once more per skill afterwards (Claude Sonnet, $0.22 and $0.13) with the same results.
+
+Not verified: a real recording after that change; samples from one meeting used in another; a second recording; a laptop run after recordings are cut into pieces; `/meeting:voices` in a headless run; the recap steps that draft the config, name unknown voices, save the note and propose people notes.
+
 ## Still open
 
 - `evals/pre-existing` variant c: the stray `Pre-existing CRITICAL` line for a counted finding came back once on 0.7.1 (Sonnet).

@@ -1,0 +1,13 @@
+{
+  "name": "meeting",
+  "displayName": "Meeting",
+  "version": "0.1.0",
+  "description": "Meeting skills: turn a recording into a one-page recap, and past recaps into a briefing before the next meeting. Audio is transcribed on your machine; names, folders and glossary come from a private config note.",
+  "author": {
+    "name": "dqcuong93",
+    "url": "https://github.com/dqcuong93"
+  },
+  "repository": "https://github.com/dqcuong93/agent-skills",
+  "license": "MIT",
+  "keywords": ["meeting", "transcription", "recap", "vietnamese"]
+}

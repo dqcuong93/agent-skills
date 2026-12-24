@@ -1,6 +1,6 @@
 {
   "name": "dqcuong93",
-  "description": "Personal engineering skills: code review, performance analysis, and pre-commit finishing, driven by a per-project profile and reusable across projects.",
+  "description": "Personal skills: code review, performance analysis and pre-commit finishing driven by a per-project profile, plus meeting recaps and briefings driven by a private config note.",
   "owner": {
     "name": "dqcuong93",
     "url": "https://github.com/dqcuong93"
@@ -10,6 +10,11 @@
       "name": "qa",
       "source": "./plugins/qa",
       "description": "Review (backend, frontend, infra, docs), performance analysis, and finish skills driven by a per-project profile (.claude/project-profile.md)."
+    },
+    {
+      "name": "meeting",
+      "source": "./plugins/meeting",
+      "description": "Turn a meeting recording into a one-page recap (transcribed locally, lost speech recovered, speakers matched by voice) and past recaps into a pre-meeting briefing."
     }
   ]
 }

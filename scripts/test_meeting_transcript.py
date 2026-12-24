@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Tests for plugins/meeting/scripts/transcript.py."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "plugins" / "meeting" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+import transcript as tr  # noqa: E402
+from transcript import Line  # noqa: E402
+
+PHRASES = tr.load_phrases("vi")
+STOCK = "Hãy subscribe cho kênh Mây Xanh Để không bỏ lỡ những video hấp dẫn"
+
+
+class FileFormatTest(unittest.TestCase):
+    def test_round_trip(self):
+        lines = [
+            Line(5, 9, "chào cả nhà", "Mai", guessed=True),
+            Line(9, 40, "", lost=True),
+            Line(40, 4040, "mười giờ: họp tiếp", "Lan Anh"),
+            Line(4040, 4042, "ai nói đó"),
+        ]
+        text = tr.write(lines)
+        self.assertEqual(text.splitlines(), [
+            "[00:05] ~Mai: chào cả nhà", "[00:09] (lost: 31 s)",
+            "[00:40] @Lan Anh: mười giờ: họp tiếp", "[67:20] ?: ai nói đó",
+        ])
+        again = tr.read(text)
+        self.assertEqual([(x.start, x.text, x.name, x.guessed, x.lost) for x in again],
+                         [(x.start, x.text, x.name, x.guessed, x.lost) for x in lines])
+        self.assertEqual([x.end for x in again[:3]], [9, 40, 4040])
+
+    def test_plain_lines_have_no_name(self):
+        line, = tr.read("# Title\n\n[01:02] ví dụ: làm trước")
+        self.assertEqual((line.start, line.name, line.text), (62, "", "ví dụ: làm trước"))
+
+    def test_an_empty_transcript_says_so(self):
+        self.assertEqual(tr.write([]), "(no speech found)\n")
+        self.assertEqual(tr.read("(no speech found)\n"), [])
+
+
+class RefreshTest(unittest.TestCase):
+    def test_only_names_change(self):
+        text = "# Title\n[00:01] một\nghi chú\n[00:05] ?: hai\n"
+        lines = [Line(1, 5, "khác", "Mai", guessed=True), Line(5, 9, "khác")]
+        self.assertEqual(tr.refresh(text, lines), "# Title\n[00:01] ~Mai: một\nghi chú\n[00:05] ?: hai\n")
+
+
+class RefreshEditedTest(unittest.TestCase):
+    def test_a_name_the_owner_typed_is_kept(self):
+        lines = [Line(1, 5, "một"), Line(5, 9, "hai", "Mai", True), Line(9, 12, "ba", "Tú", True)]
+        text = "[00:01] @Lan: một\n[00:05] @Lan: hai\n[00:09] ~Hoa: ba\n"
+        tr.adopt_names(text, lines)
+        self.assertEqual(tr.refresh(text, lines), "[00:01] @Lan: một\n[00:05] @Lan: hai\n[00:09] ~Tú: ba\n")
+
+    def test_a_line_the_owner_deleted_or_added_does_not_shift_names(self):
+        lines = [Line(1, 5, "một", "Mai", True), Line(5, 9, "hai", "Lan", True), Line(9, 12, "ba", "Tú", True)]
+        text = "[00:01] ?: một\n[00:07] ?: thêm\n[00:09] ?: ba\n"
+        self.assertEqual(tr.refresh(text, lines), "[00:01] ~Mai: một\n[00:07] ?: thêm\n[00:09] ~Tú: ba\n")
+
+    def test_two_lines_in_the_same_second_keep_their_order(self):
+        lines = [Line(1, 1.4, "một", "Mai", True), Line(1.4, 5, "hai", "Lan", True)]
+        self.assertEqual(tr.refresh("[00:01] ?: một\n[00:01] ?: hai\n", lines),
+                         "[00:01] ~Mai: một\n[00:01] ~Lan: hai\n")
+
+
+class FindLostTest(unittest.TestCase):
+    def test_nothing_in_nothing_out(self):
+        self.assertEqual(tr.find_lost([], [], PHRASES), [])
+
+    def test_stock_phrase(self):
+        lines = [Line(0, 5, "bắt đầu nhé"), Line(5, 35, STOCK), Line(35, 38, "rồi")]
+        self.assertEqual(tr.find_lost(lines, [(0, 38)], PHRASES), [(5, 35)])
+
+    def test_a_long_sentence_said_three_times(self):
+        lines = [Line(i * 5, i * 5 + 5, "Cái này tuần sau mình làm tiếp.") for i in range(3)]
+        self.assertEqual(tr.find_lost(lines, [(0, 15)], PHRASES), [(0, 15)])
+
+    def test_short_agreement_repeated_is_real(self):
+        lines = [Line(i * 2, i * 2 + 2, "Đúng rồi") for i in range(5)]
+        self.assertEqual(tr.find_lost(lines, [(0, 10)], PHRASES), [])
+
+    def test_few_words_over_a_lot_of_speech(self):
+        lines = [Line(0, 30, "ừ để anh xem")]
+        self.assertEqual(tr.find_lost(lines, [(0, 28)], PHRASES), [(0, 30)])
+        self.assertEqual(tr.find_lost(lines, [(0, 5)], PHRASES), [])
+
+    def test_speech_no_line_covers(self):
+        lines = [Line(0, 10, "một hai ba"), Line(50, 60, "bốn năm sáu")]
+        self.assertEqual(tr.find_lost(lines, [(0, 10), (20, 35), (50, 60)], PHRASES), [(20, 35)])
+        self.assertEqual(tr.find_lost(lines, [(0, 10), (50, 60)], PHRASES), [])
+
+    def test_speech_after_the_last_line(self):
+        self.assertEqual(tr.find_lost([Line(0, 10, "một hai")], [(0, 30)], PHRASES), [(10, 30)])
+
+
+class PiecesTest(unittest.TestCase):
+    def test_a_short_recording_is_one_piece(self):
+        self.assertEqual(tr.pieces([(5, 50), (60, 90)], 100, longest=600), [(0, 100)])
+
+    def test_cuts_fall_in_the_middle_of_a_silence(self):
+        speech = [(0, 200), (210, 500), (520, 700), (704, 1000)]
+        self.assertEqual(tr.pieces(speech, 1010, longest=600), [(0, 510), (510, 1010)])
+
+    def test_speech_without_a_pause_is_not_cut(self):
+        self.assertEqual(tr.pieces([(0, 900), (910, 950)], 950, longest=600), [(0, 905), (905, 950)])
+
+
+class MergeRetryTest(unittest.TestCase):
+    lines = [Line(0, 5, "trước"), Line(5, 35, STOCK), Line(35, 40, "sau")]
+    bad = [Line(5, 35, STOCK)]
+
+    def merge(self, attempts):
+        return tr.merge_retry(self.lines, (5, 35), attempts, [(0, 40)], PHRASES, tr.repeated(self.lines))
+
+    def test_first_clean_attempt_wins(self):
+        good = [Line(6, 20, "câu thật"), Line(20, 34, "câu nữa")]
+        out = self.merge([self.bad, good, [Line(6, 34, "khác")]])
+        self.assertEqual([x.text for x in out], ["trước", "câu thật", "câu nữa", "sau"])
+
+    def test_partly_good_attempt_keeps_its_lines_and_marks_the_rest_lost(self):
+        out = self.merge([self.bad, [Line(5, 20, "câu thật"), Line(20, 35, STOCK)]])
+        self.assertEqual([(x.start, x.end, x.text, x.lost) for x in out[1:-1]],
+                         [(5, 20, "câu thật", False), (20, 35, "", True)])
+
+    def test_all_attempts_bad(self):
+        out = self.merge([self.bad, self.bad, []])
+        self.assertEqual([(x.start, x.end, x.lost) for x in out[1:-1]], [(5, 35, True)])
+
+    def test_neighbours_heard_by_a_wider_attempt_are_dropped(self):
+        real = " ".join(["câu thật"] * 15)
+        out = self.merge([[Line(1, 5, "trước"), Line(5, 34, real), Line(35, 39, "sau")]])
+        self.assertEqual([x.text for x in out], ["trước", real, "sau"])
+
+    def test_the_attempt_that_loses_least_speech_wins(self):
+        out = self.merge([[Line(5, 35, "ừ")], [Line(5, 20, "câu thật"), Line(20, 34, "câu nữa")]])
+        self.assertEqual([x.text for x in out], ["trước", "câu thật", "câu nữa", "sau"])
+
+    def test_few_words_over_a_lot_of_speech_are_kept_and_the_rest_is_lost(self):
+        out = self.merge([[Line(5, 35, "ừ để anh xem")]] * 3)
+        self.assertEqual([(x.start, x.end, x.text, x.lost) for x in out[1:-1]],
+                         [(5, 7, "ừ để anh xem", False), (7, 35, "", True)])
+
+    def test_speech_an_attempt_left_out_is_lost(self):
+        out = self.merge([[Line(5, 10, "câu thật")]] * 3)
+        self.assertEqual([(x.start, x.end, x.text, x.lost) for x in out[1:-1]],
+                         [(5, 10, "câu thật", False), (10, 35, "", True)])
+
+    def test_a_sentence_invented_all_over_the_recording_is_not_a_good_retry(self):
+        lines = [Line(i * 10, i * 10 + 10, "Cái này tuần sau mình làm tiếp.") for i in range(4)]
+        out, stuck = lines, tr.repeated(lines)
+        for line in lines:
+            out = tr.merge_retry(out, (line.start, line.end), [[line]], [(0, 40)], PHRASES, stuck)
+        self.assertEqual([x.lost for x in out], [True] * 4)
+
+
+if __name__ == "__main__":
+    unittest.main()

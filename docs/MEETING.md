@@ -1,0 +1,58 @@
+# Using the `meeting` plugin
+
+For someone who leaves a long meeting unsure what was decided, by whom, and by when. It turns a recording into a one-page recap for you, and earlier recaps into a half-page briefing before the next meeting. It does not write formal minutes or messages to other people.
+
+| Command | Use it when | What it does |
+|---|---|---|
+| `/meeting:recap [audio path]` | After a meeting | Transcribes the newest recording that has no note yet, shows the recap, then asks at most three questions. Saves the note only after you agree. `/meeting:recap no recording` works from what you tell it |
+| `/meeting:prep [topic or people]` | Before a meeting | Open items, deadlines of the next 14 days, disputes, questions worth asking. Writes nothing |
+| `/meeting:voices [list \| add \| remove]` | To have speakers named | Manages the stored voice samples |
+
+## Set up
+
+Needs Linux or WSL, and [`uv`](https://docs.astral.sh/uv/) or Python 3.12+.
+
+```bash
+claude plugin marketplace add dqcuong93/agent-skills
+claude plugin install meeting@dqcuong93
+```
+
+Run the commands from inside your notes vault. The first `/meeting:recap`:
+
+1. drafts a config note (folders, language, glossary) and writes it after you agree. It is an ordinary note, so it syncs with the vault;
+2. asks before downloading about 2 GB to `~/.local/share/meeting-plugin/`: speech packages, the Whisper model, and a 40 MB voice model.
+
+On a second machine, install the plugin and run it: the config, notes and voices are already in your synced folders. If the recordings folder has another path there, it asks once and remembers it on that machine only.
+
+Transcription runs in the background on the CPU. It can take longer than the meeting on a laptop, and only one runs at a time.
+
+## Speakers
+
+Without samples every line is `?`. Add one with `/meeting:voices add <name>`: 5 to 10 seconds in a recording where only that person talks. From then on:
+
+| In the transcript | Meaning |
+|---|---|
+| `~Name:` | matched by voice, a guess |
+| `@Name:` | you confirmed it |
+| `?:` | nobody known, or not clear enough |
+| `(lost: 30 s)` | someone spoke, no text could be recovered |
+
+You can also type `@Name:` into the transcript yourself; it is kept. Short lines often stay `?`, and so do some longer ones. No name is better than a wrong one. A `~` name can still be wrong, mostly for someone who has no sample yet.
+
+## Privacy
+
+- **Get consent before recording a meeting**, and before keeping a voice sample. The skill asks whether the person agreed.
+- Audio and voice vectors are processed on your machine only. The **transcript text is read by Claude**, so run the skills under an account that may see it.
+- Transcripts and `voices.json` (numbers computed from a voice, not audio) are kept beside the recordings. If that folder syncs to a cloud drive, they go there too.
+- While a recap is in progress, `~/.local/share/meeting-plugin/cache/` holds the transcript text and a voice vector per line, for everyone who spoke. It is deleted when you save the recap or say you do not want it. If you just stop, it stays: finish the recap, or delete that folder.
+- `/meeting:voices remove <name>` deletes every stored sample of that person. It does not touch that cache.
+
+## When something looks wrong
+
+| You see | Do |
+|---|---|
+| Invented sentences ("subscribe to our channel") in a transcript made by another tool | Move that transcript away and run `/meeting:recap` again. The plugin finds and re-listens to such passages in its own transcripts |
+| A word it always mishears | Add it to the glossary in the config note |
+| `ERROR unreadable audio` | The file is still syncing, or cut off. Open it once in a player |
+| `BUSY` | Another transcription is running |
+| The run was interrupted | Run the same command again. Finished transcription is not repeated |

@@ -17,6 +17,9 @@ Editable source of the diagram: [`docs/architecture.excalidraw`](docs/architectu
 | Plugin | Skills |
 |---|---|
 | `qa` | `/qa:review`, `/qa:finish`, `/qa:perf`, `/qa:init-profile` |
+| `meeting` | `/meeting:recap`, `/meeting:prep`, `/meeting:voices` |
+
+`meeting` turns a recording into a one-page recap and past recaps into a briefing. Audio stays on your machine; names, folders and glossary come from a private config note. It is not in a release yet. Guide: [`docs/MEETING.md`](docs/MEETING.md). The rest of this page is about `qa`.
 
 Layers: `backend`, `frontend`, `infra`, `docs`. Stack packs: `python`, `django`, `sqlalchemy`, `fastapi`, `pyqt`, `vue`, `inertia`, `astro`, `tailwind`, `docker`, `caddy`, `mkdocs`. Desktop Qt UIs (`pyqt`) are reviewed as `backend`.
 
@@ -108,6 +111,7 @@ Known gaps:
 
 - A rule true for every project on a layer goes in `references/<layer>.md`; true for one stack goes in `references/<layer>-<stack>.md` (starting with `Written for: <stack> <major>`); true for one project goes in that project's profile, never here.
 - No project names, client names, domains, hosts, credentials, or business rules in this repo. It is public.
+- Each plugin has its own version. `vX.Y.Z` tags belong to `qa`, `meeting-vX.Y.Z` to `meeting`.
 - Plugin names must not start with `claude-`, `anthropic-`, or `cc-plugin-`.
 
 ## Develop
@@ -115,6 +119,7 @@ Known gaps:
 ```bash
 claude plugin validate . --strict
 claude plugin validate ./plugins/qa --strict
+claude plugin validate ./plugins/meeting --strict
 python3 scripts/check-plugin.py                         # structure + optional local .banned-words scan
 uvx ruff@0.17.8 check .                                 # lint, same version as CI
 python3 -m unittest discover -s scripts -p 'test_*.py'  # script tests (Python 3.11+)

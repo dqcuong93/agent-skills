@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Tests for plugins/meeting/scripts/voices.py."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unicodedata
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "plugins" / "meeting" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+import voices  # noqa: E402
+from transcript import Line  # noqa: E402
+
+
+def at(similarity: float) -> list[float]:
+    """A vector whose cosine with [1, 0, 0] is `similarity`."""
+    return [similarity, (1 - similarity**2) ** 0.5, 0.0]
+
+
+X = [1.0, 0.0, 0.0]
+
+
+class MatchTest(unittest.TestCase):
+    def test_clear_winner(self):
+        self.assertEqual(voices.match(X, {"Mai": [at(0.6)], "Lan": [at(0.2)]}), "Mai")
+
+    def test_too_different_from_everyone(self):
+        self.assertIsNone(voices.match(X, {"Mai": [at(0.39)]}))
+
+    def test_two_people_too_close(self):
+        self.assertIsNone(voices.match(X, {"Mai": [at(0.50)], "Lan": [at(0.41)]}))
+
+    def test_best_sample_counts(self):
+        self.assertEqual(voices.match(X, {"Mai": [at(0.1), at(0.7)], "Lan": [at(0.5)]}), "Mai")
+
+    def test_length_of_the_vector_does_not_matter(self):
+        self.assertEqual(voices.match([9.0, 0.0, 0.0], {"Mai": [[0.1, 0.0, 0.0]]}), "Mai")
+
+    def test_nobody_known(self):
+        self.assertIsNone(voices.match(X, {}))
+
+
+class LabelTest(unittest.TestCase):
+    def test_names_only_what_it_may(self):
+        lines = [
+            Line(0, 5, "dài"),
+            Line(5, 5.9, "ngắn"),
+            Line(6, 36, "", lost=True),
+            Line(36, 40, "đã sửa", "Lan"),
+            Line(40, 45, "đoán cũ", "Lan", guessed=True),
+            Line(45, 50, "không có mẫu"),
+        ]
+        out = voices.label(lines, [X, X, X, X, X, None], {"Mai": [X]})
+        self.assertEqual([(x.name, x.guessed) for x in out],
+                         [("Mai", True), ("", False), ("", False), ("Lan", False), ("Mai", True), ("", False)])
+
+    def test_a_stale_guess_is_cleared(self):
+        out = voices.label([Line(0, 5, "a", "Lan", guessed=True)], [X], {})
+        self.assertEqual((out[0].name, out[0].guessed), ("", False))
+
+
+class StoreTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "voices.json"
+        self.store = voices.Store.load(self.path)
+
+    def test_saved_and_loaded(self):
+        self.store.add("Mai", X, agreed="2027-01-04", source="Weekly 1.m4a 00:10")
+        self.store.save()
+        again = voices.Store.load(self.path)
+        self.assertEqual(again.people(), {"Mai": [X]})
+        self.assertEqual(again.agreed("Mai"), "2027-01-04")
+        self.assertIsNone(again.agreed("Lan"))
+
+    def test_no_sample_without_agreement(self):
+        for agreed in ("", "yes please"):
+            with self.subTest(agreed=agreed), self.assertRaises(ValueError):
+                self.store.add("Mai", X, agreed=agreed, source="s")
+        self.assertEqual(self.store.people(), {})
+
+    def test_sixth_sample_drops_the_oldest(self):
+        for n in range(6):
+            self.store.add("Mai", [float(n), 1.0], agreed="2027-01-04", source=str(n))
+        self.assertEqual([v[0] for v in self.store.people()["Mai"]], [1, 2, 3, 4, 5])
+
+    def test_accents_in_either_unicode_form_are_one_person(self):
+        for form in ("NFC", "NFD"):
+            self.store.add(unicodedata.normalize(form, "Hằng"), X, agreed="2027-01-04", source="s")
+        self.assertEqual(len(self.store.people()), 1)
+        self.assertEqual(self.store.remove(unicodedata.normalize("NFD", "Hằng")), 2)
+        self.assertEqual(self.store.people(), {})
+
+    def test_samples_of_another_model_are_neither_used_nor_overwritten(self):
+        old = {"model": "older", "people": {"Mai": {"agreed": "2027-01-04", "samples": [{"vector": X, "source": "s"}]}}}
+        self.path.write_text(json.dumps(old))
+        store = voices.Store.load(self.path)
+        self.assertTrue(store.model_mismatch)
+        self.assertEqual(store.people(), {})
+        with self.assertRaises(ValueError):
+            store.add("Lan", X, agreed="2027-01-04", source="s")
+        store.save()
+        self.assertEqual(json.loads(self.path.read_text()), old)
+        self.assertEqual(store.remove("Mai"), 1)  # deleting a person always works
+        store.save()
+        self.assertEqual(json.loads(self.path.read_text()), {"model": "older", "people": {}})
+
+    def test_a_failed_write_keeps_the_old_file(self):
+        self.store.add("Mai", X, agreed="2027-01-04", source="s")
+        self.store.save()
+        before = self.path.read_bytes()
+        self.store.add("Lan", X, agreed="2027-01-04", source="s")
+        with mock.patch("voices.os.replace", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            self.store.save()
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual([p.name for p in self.path.parent.iterdir()], ["voices.json"])
+
+    def test_cli_lists_and_removes_without_showing_vectors(self):
+        self.store.add("Mai", X, agreed="2027-01-04", source="Weekly 1.m4a 00:10")
+        self.store.save()
+
+        def cli(*args):
+            return subprocess.run([sys.executable, str(SCRIPTS / "voices.py"), *args], capture_output=True, text=True)
+
+        self.assertEqual(cli("list", str(self.path)).stdout, "Mai: 1 sample, agreed 2027-01-04 (Weekly 1.m4a 00:10)\n")
+        self.assertEqual(cli("remove", str(self.path), "Mai").stdout, "removed 1 sample of Mai\n")
+        self.assertEqual(cli("list", str(self.path)).stdout, "no voices stored\n")
+        self.assertNotIn("Mai", self.path.read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

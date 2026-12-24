@@ -21,6 +21,16 @@ plugins/qa/skills/review/                  SKILL.md + references/<layer>.md, <la
 plugins/qa/skills/perf/                    SKILL.md + references/<layer>.md, <layer>-<stack>.md
 plugins/qa/skills/finish/                  SKILL.md (calls /qa:review, reads the profile's Finish section)
 plugins/qa/skills/init-profile/            SKILL.md + profile-template.md
+plugins/meeting/.claude-plugin/plugin.json plugin "meeting", version 0.1.0, not released
+plugins/meeting/scripts/pipeline.py        recording -> named transcript; the only file that imports speech packages, inside functions
+plugins/meeting/scripts/transcript.py      line format, finding lost speech, merging retries (stdlib, unit-tested)
+plugins/meeting/scripts/voices.py          voice store and matching thresholds (stdlib, unit-tested)
+plugins/meeting/scripts/meeting_config.py  the private config note, next recording without a note
+plugins/meeting/scripts/runtime.py         virtualenv and models in ~/.local/share/meeting-plugin, pinned; checksums for the two model files
+plugins/meeting/scripts/lunar.py           solar <-> Vietnamese lunar dates
+plugins/meeting/data/                      stock sentences Whisper invents, one file per language
+plugins/meeting/skills/{recap,prep,voices} SKILL.md files; recap also has recap-template.md and config-template.md
+scripts/test_meeting_*.py                  unit tests for the meeting scripts, no speech package needed (also in CI)
 scripts/check-plugin.py                    structural checks (also in CI); reads optional local .banned-words
 scripts/test_drift.py                      unit tests for drift.py (also in CI)
 scripts/test_finish_gate.py                unit tests for finish_gate.py (also in CI)
@@ -34,16 +44,18 @@ evals/pre-existing/                        regression eval for new/pre-existing 
 evals/dry/                                 eval: duplicated copy and calculation graded WARNING
 evals/finish-gate/                         eval: reviewer gate passes when the reviewer ran, blocks once when not
 evals/visual-check/                        local eval: one fault per check on a fixture page, none on its clean twin
+evals/meeting-recap/                       eval: recap and prep on an invented meeting with planted traps
 evals/dev_plugin.py                        renamed copy (qadev) of plugins/qa for headless runs
-docs/USAGE.md                              user guide (README links to it)
+docs/USAGE.md                              user guide for qa (README links to it)
+docs/MEETING.md                            user guide for meeting
 docs/acceptance.md                         headless acceptance results and what is still unverified
 ```
 
 ## Before changing a skill
 
-1. `claude plugin validate . --strict`, `claude plugin validate ./plugins/qa --strict`, `python3 scripts/check-plugin.py`, and `uvx ruff@0.17.8 check .` (same version as CI).
+1. `claude plugin validate . --strict`, `claude plugin validate ./plugins/<name> --strict` for both plugins, `python3 scripts/check-plugin.py`, and `uvx ruff@0.17.8 check .` (same version as CI).
 2. Behaviour changes need a real run, not just a read-through (see "Testing").
-3. Bump `version` in `plugin.json` when a release should reach users; tag `vX.Y.Z`.
+3. Bump `version` in `plugin.json` when a release should reach users; tag `vX.Y.Z` for `qa`, `meeting-vX.Y.Z` for `meeting`.
 
 ## Gotchas found while building
 
@@ -62,11 +74,16 @@ docs/acceptance.md                         headless acceptance results and what 
 - **Why the gate design** (2026-12-17): the owner kept asking "enough tests? reviewers run? DRY?" after `/qa:finish`, and prose rules to run the profile reviewer were ignored. So the reviewer check is deterministic (the hook), and the review runs in a fresh fork instead of the session that wrote the code. Rejected: more CLAUDE.md rules, a copy-paste detector (jscpd), whose threshold misses the real 2–3 line duplicates. The fork has no `model:` (it inherits the session's): a 2026-12-18 benchmark on a real change found 3 of 7 real bugs with the fork forced to Sonnet and 6 of 7 on Opus, at about 0.6.3's cost; `check-plugin.py` fails if a `model:` comes back.
 - **`drift.py` parses `stack-signals.md` and each pack's line 3.** The `STACK`/`PACK` records and the `Packs:` line of `/qa:review` come from `plugins/qa/scripts/drift.py`, not from the model. Change the signals table format or the `Written for:` line only together with the script and `scripts/test_drift.py`. File-based keys (`docker`, `caddy`) are hard-coded in the script.
 
+- **Whisper invents stock sentences over real speech** (`meeting`). In the trial a third of an hour-long meeting came back as "subscribe to the channel", and a recap written on top of it had two wrong conclusions. So `transcript.find_lost` flags such windows, `pipeline.py` listens again (same cut, wider, narrower), and what still fails is written as `(lost: N s)`. Never pass `hotwords`: with a name list 2 of 5 windows stayed invented, without it none.
+- **Whisper's memory grows with the length of the file.** An hour in one call took over 4.7 GB and filled an 8 GB laptop. `transcript.pieces` cuts between stretches of speech, and the speech detector ends a stretch after 10 minutes at the latest, so a piece is about 10 minutes at most. Two transcriptions at once also fill it, hence the lock.
+- **Speakers: one voice vector per transcript line, no diarization.** Automatic clustering found 48 speakers in one meeting, and automatic turns merged two people. The thresholds in `voices.match` only hold for `MODEL_ID`. Asking how many people attended was rejected by the owner: attendees are not speakers, and some say only a line or two.
+- **Why `meeting` is a plugin here** (2026-12-24, picked by the owner): it reuses the marketplace, CI and the "generic plugin + private config" split. Rejected: a standalone app (the hard part is judgement, not UI), an existing meeting app (audio goes to a third party and it knows no earlier notes), skill files inside the notes vault (no history, no tests), a separate repo (another marketplace for one plugin). Out of scope: formal minutes, sending messages, live transcription, cloud speech services, native Windows. The config is an ordinary note because a vault's sync may skip hidden folders.
+
 ## Testing
 
 The deterministic script (`plugins/qa/scripts/drift.py`) has unit tests: `python3 -m unittest discover -s scripts -p 'test_*.py'`. Skills themselves have no unit tests; they are tested by running them headless against fake or cloned projects and reading the output (regex scoring over-counts; read results by hand).
 
-- Kept evals (each README has the commands and expected results): `evals/pre-existing/` after changing review's Finding rules, Severity, or Output; `evals/dry/` after changing the DRY sections or the Severity table; `evals/finish-gate/` after changing `finish_gate.py`, review step 11, or finish steps 1 and 8; `evals/visual-check/run.sh` after changing `visual_check.py` or `visual_checks.js`.
+- Kept evals (each README has the commands and expected results): `evals/pre-existing/` after changing review's Finding rules, Severity, or Output; `evals/dry/` after changing the DRY sections or the Severity table; `evals/finish-gate/` after changing `finish_gate.py`, review step 11, or finish steps 1 and 8; `evals/visual-check/run.sh` after changing `visual_check.py` or `visual_checks.js`; `evals/meeting-recap/` after changing the `meeting` skills or what `pipeline.py` prints.
 - If the installed `qa@dqcuong93` is enabled by managed settings, `--settings` cannot disable it and it shadows `--plugin-dir ./plugins/qa`. Load a renamed copy instead: `claude -p "/qadev:review" --plugin-dir "$(python3 evals/dev_plugin.py <scratch>)"` (the new evals' `run.sh` do this).
 - `--allowedTools` does not limit which skills `Skill` may call; deny one with `--disallowedTools "Skill(<name>)"`.
 - Fake project: `git init`, a profile, a small uncommitted change, then

@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""Recording in, named transcript out. Everything runs on this machine.
+
+Usage: pipeline.py run AUDIO --voices STORE [--language vi]
+       pipeline.py relabel AUDIO --voices STORE [--once NAME START END]...
+       pipeline.py confirm AUDIO START NAME --voices STORE [--line N]
+       pipeline.py add-voice AUDIO NAME START END --voices STORE --agreed DATE
+       pipeline.py finish AUDIO
+
+Times are mm:ss, h:mm:ss or seconds. Writes `<recording> transcript.md` beside the recording.
+Start it with any python3: it switches to the plugin's own virtualenv when it needs the speech
+packages, which is why they are imported inside functions.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import gc
+import hashlib
+import json
+import os
+import sys
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import runtime  # noqa: E402  (sibling modules)
+import transcript as tr  # noqa: E402
+import voices  # noqa: E402
+from meeting_config import HOME  # noqa: E402
+
+RATE = 16000
+THREADS = min(8, max(4, (os.cpu_count() or 4) // 2))
+RETRY_PADDING = (0, 4, -3)  # seconds added on both sides of a lost window, tried in this order
+LONGEST_SAMPLE = 12  # seconds of a line used for its voice vector
+
+
+class PipelineError(Exception):
+    pass
+
+
+def seconds(value: str) -> float:
+    total = 0.0
+    for part in value.split(":"):
+        total = total * 60 + float(part)
+    return total
+
+
+def transcript_path(audio: Path) -> Path:
+    return audio.with_name(f"{audio.stem} transcript.md")
+
+
+def cache_path(audio: Path, home: Path = HOME) -> Path:
+    key = f"{audio.resolve()}|{audio.stat().st_size}"
+    return home / "cache" / f"{hashlib.sha256(key.encode()).hexdigest()[:16]}.json"
+
+
+def write_whole(path: Path, text: str) -> None:
+    """A file under its final name is always complete."""
+    part = path.with_name(f".{path.name}.part")
+    part.write_text(text, encoding="utf-8")
+    part.replace(path)
+
+
+def load_cache(audio: Path) -> dict | None:
+    path = cache_path(audio)
+    if not path.is_file():
+        return None
+    cache = json.loads(path.read_text(encoding="utf-8"))
+    cache["lines"] = [tr.Line(**line) for line in cache["lines"]]
+    return cache
+
+
+def save_cache(audio: Path, cache: dict) -> None:
+    path = cache_path(audio)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_whole(path, json.dumps({**cache, "lines": [asdict(line) for line in cache["lines"]]}, ensure_ascii=False))
+
+
+def finished(audio: Path, cache: dict | None) -> bool:
+    """Transcribed and compared already. A transcript moved away means the owner wants it made again."""
+    return bool(cache) and "vectors" in cache and transcript_path(audio).is_file()
+
+
+def decode(audio: Path):
+    """16 kHz mono samples; an incomplete file is an error, not a short meeting."""
+    import av
+    from faster_whisper.audio import decode_audio
+
+    try:
+        with av.open(str(audio)) as container:
+            expected = (container.duration or 0) / av.time_base
+        samples = decode_audio(str(audio), sampling_rate=RATE)
+    except (av.error.FFmpegError, OSError, EOFError, IndexError, ValueError) as error:
+        raise PipelineError(f"unreadable audio: {error}") from error
+    if len(samples) / RATE < expected * 0.95:
+        raise PipelineError(f"unreadable audio: only {len(samples) / RATE:.0f} of {expected:.0f} s could be read")
+    return samples
+
+
+def transcribe(samples, language: str) -> list[tr.Line]:
+    from faster_whisper import WhisperModel
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    phrases = tr.load_phrases(language)
+    options = VadOptions(max_speech_duration_s=tr.LONGEST_PIECE)  # so there is always a place to cut
+    speech = [(span["start"] / RATE, span["end"] / RATE) for span in get_speech_timestamps(samples, options)]
+    if not speech:
+        return []
+    model = WhisperModel(str(runtime.whisper_dir()), device="cpu", compute_type="int8", cpu_threads=THREADS)
+
+    def listen(start: float, end: float):
+        # No hotwords: in the trial a list of names made it invent stock sentences more often.
+        segments, _ = model.transcribe(
+            samples[int(start * RATE):int(end * RATE)].copy(),
+            language=language, vad_filter=True, beam_size=5, condition_on_previous_text=False,
+        )
+        for segment in segments:
+            yield tr.Line(start + segment.start, start + segment.end, segment.text.strip())
+
+    total = len(samples) / RATE
+    lines, reported, began = [], 0.0, time.time()
+    for line in (line for piece in tr.pieces(speech, total) for line in listen(*piece)):
+        lines.append(line)
+        if line.end - reported >= 120:
+            reported = line.end
+            print(f"transcribed {line.end / 60:.0f} of {total / 60:.0f} min in {(time.time() - began) / 60:.0f} min", flush=True)
+    windows, stuck = tr.find_lost(lines, speech, phrases), tr.repeated(lines)
+    for number, window in enumerate(windows, 1):
+        print(f"listening again {number} of {len(windows)}", flush=True)
+        attempts = []
+        for padding in RETRY_PADDING:
+            start, end = max(0.0, window[0] - padding), min(total, window[1] + padding)
+            if end - start < 1:
+                continue
+            attempts.append(list(listen(start, end)))
+            if not any(line.lost for line in tr.merge_retry([], window, attempts[-1:], speech, phrases, stuck)):
+                break
+        lines = tr.merge_retry(lines, window, attempts, speech, phrases, stuck)
+    return lines
+
+
+class Listener:
+    """Voice vectors from stretches of one recording."""
+
+    def __init__(self, samples):
+        import sherpa_onnx
+
+        config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(runtime.voice_model()), num_threads=THREADS)
+        self.samples, self.extractor = samples, sherpa_onnx.SpeakerEmbeddingExtractor(config)
+
+    def vector(self, start: float, end: float) -> voices.Vector:
+        end = min(end, start + LONGEST_SAMPLE)
+        stream = self.extractor.create_stream()
+        stream.accept_waveform(RATE, self.samples[int(start * RATE):int(end * RATE)])
+        stream.input_finished()
+        return [round(value, 6) for value in self.extractor.compute(stream)]
+
+    def picked(self, start: str, end: str) -> voices.Vector:
+        """The vector of a stretch the owner chose, which may be mistyped."""
+        begin, stop, total = seconds(start), seconds(end), len(self.samples) / RATE
+        if not 0 <= begin <= stop - voices.MIN_SECONDS or stop > total:
+            raise PipelineError(f"{start} to {end} is not a stretch of at least {voices.MIN_SECONDS:.0f} s "
+                                f"in this recording of {total:.0f} s")
+        return self.vector(begin, stop)
+
+
+def run(audio: Path, language: str) -> dict:
+    cache = load_cache(audio)
+    written = transcript_path(audio)
+    if finished(audio, cache):
+        return cache
+    if cache and "vectors" in cache:
+        cache = None
+    samples = decode(audio)
+    if not cache:
+        if written.is_file():
+            lines = tr.read(written.read_text(encoding="utf-8"))
+            if lines:
+                lines[-1].end = max(lines[-1].start, len(samples) / RATE)
+            invented = tr.find_lost(lines, [], tr.load_phrases(language))
+            if invented:
+                print(f"WARNING the existing transcript has {len(invented)} passages that look invented; "
+                      "move it away and run again to recover them", flush=True)
+        else:
+            lines = transcribe(samples, language)
+            gc.collect()  # Whisper's memory goes back before the voice model loads
+            save_cache(audio, {"lines": lines, "once": {}})  # the slow part survives an interruption
+        cache = {"lines": lines, "once": {}}
+    listener = Listener(samples)
+    print("comparing voices", flush=True)
+    cache["vectors"] = [
+        None if line.lost or line.end - line.start < voices.MIN_SECONDS else listener.vector(line.start, line.end)
+        for line in cache["lines"]
+    ]
+    return cache
+
+
+def finish_labels(audio: Path, cache: dict, store: voices.Store) -> None:
+    people = store.people()
+    for name, samples in cache["once"].items():
+        people[name] = people.get(name, []) + samples
+    cache["lines"] = lines = voices.label(cache["lines"], cache["vectors"], people)
+    written = transcript_path(audio)
+    if written.is_file():
+        write_whole(written, tr.refresh(written.read_text(encoding="utf-8"), lines))
+    else:
+        write_whole(written, tr.write(lines))
+    save_cache(audio, cache)
+    lost, named = sum(line.lost for line in lines), sum(bool(line.name) for line in lines)
+    print(f"DONE lines={len(lines)} lost={lost} named={named} unknown={len(lines) - lost - named}")
+
+
+def confirm(cache: dict, start: str, name: str, store: voices.Store, source: str, number: int | None = None) -> None:
+    at = int(seconds(start))
+    found = [i for i, line in enumerate(cache["lines"]) if int(line.start) == at and not line.lost]
+    if not found:
+        raise PipelineError(f"no line at {start}")
+    if number is None and len(found) > 1:
+        choices = " | ".join(f"{n}: {cache['lines'][i].text}" for n, i in enumerate(found, 1))
+        raise PipelineError(f"{len(found)} lines at {start}, choose one with --line: {choices}")
+    if not 1 <= (number or 1) <= len(found):
+        raise PipelineError(f"no line {number} at {start}")
+    index = found[(number or 1) - 1]
+    line, vector = cache["lines"][index], cache["vectors"][index]
+    line.name, line.guessed = name, False
+    if not vector:
+        return
+    if agreed := store.agreed(name):
+        store.add(name, vector, agreed, source)
+        store.save()
+    else:
+        cache["once"].setdefault(name, []).append(vector)
+
+
+def command_line() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("run", "relabel", "confirm", "add-voice", "finish"):
+        command = commands.add_parser(name)
+        command.add_argument("audio", type=Path)
+        if name == "confirm":
+            command.add_argument("start")
+            command.add_argument("name")
+            command.add_argument("--line", type=int, help="which one, when several lines start in that second")
+        if name == "add-voice":
+            for argument in ("name", "start", "end"):
+                command.add_argument(argument)
+            command.add_argument("--agreed", required=True, help="the date this person agreed, YYYY-MM-DD")
+        if name != "finish":
+            command.add_argument("--voices", type=Path, required=True)
+        if name == "run":
+            command.add_argument("--language", default="vi")
+        if name == "relabel":
+            command.add_argument("--once", nargs=3, action="append", default=[], metavar=("NAME", "START", "END"))
+    return parser.parse_args()
+
+
+def execute(args: argparse.Namespace) -> None:
+    if not args.audio.is_file():
+        raise PipelineError(f"no such recording: {args.audio}")
+    if args.command == "finish":
+        cache_path(args.audio).unlink(missing_ok=True)
+        return
+    store = voices.Store.load(args.voices)
+    if store.model_mismatch:
+        print("WARNING stored voices were made with another voice model and are not used")
+    if args.command == "add-voice":
+        vector = Listener(decode(args.audio)).picked(args.start, args.end)
+        store = voices.Store.load(args.voices)  # again: someone may have been removed while this was decoding
+        store.add(args.name, vector, args.agreed, f"{args.audio.name} {args.start}")
+        store.save()
+        print(f"stored a sample of {args.name}")
+        return
+    cache = run(args.audio, args.language) if args.command == "run" else load_cache(args.audio)
+    if not cache or "vectors" not in cache:
+        raise PipelineError("nothing cached for this recording; use `run` first")
+    if (written := transcript_path(args.audio)).is_file():
+        tr.adopt_names(written.read_text(encoding="utf-8"), cache["lines"])
+    if args.command == "confirm":
+        confirm(cache, args.start, args.name, store, f"{args.audio.name} {args.start}", args.line)
+    elif args.command == "relabel" and args.once:
+        listener = Listener(decode(args.audio))
+        for name, start, end in args.once:
+            cache["once"].setdefault(name, []).append(listener.picked(start, end))
+    finish_labels(args.audio, cache, store)
+
+
+def main() -> int:
+    args = command_line()
+    speech = args.audio.is_file() and (
+        args.command == "add-voice"
+        or (args.command == "run" and not finished(args.audio, load_cache(args.audio)))
+        or bool(getattr(args, "once", None))
+    )
+    if speech and Path(sys.prefix) != HOME / "venv":
+        if runtime.status()["download_mb"]:
+            print("ERROR runtime missing")
+            return 2
+        os.execv(runtime.python(), [str(runtime.python()), *sys.argv])
+    HOME.mkdir(parents=True, exist_ok=True)
+    with (HOME / "lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("BUSY another run is using the pipeline")
+            return 3
+        try:
+            execute(args)
+        except (PipelineError, ValueError) as error:
+            print(f"ERROR {error}")
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
