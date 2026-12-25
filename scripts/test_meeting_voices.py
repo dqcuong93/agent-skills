@@ -65,6 +65,41 @@ class LabelTest(unittest.TestCase):
         self.assertEqual((out[0].name, out[0].guessed), ("", False))
 
 
+class GroupTest(unittest.TestCase):
+    def group(self, *rows):
+        """rows of (seconds, vector); returns the line numbers per voice."""
+        lines, start = [], 0
+        for length, _ in rows:
+            lines.append(Line(start, start + length, "x"))
+            start += length
+        return voices.group(lines, [vector for _, vector in rows])
+
+    def test_two_voices_longest_first(self):
+        y = [0.0, 0.1, 1.0]
+        self.assertEqual(self.group((35, X), (40, y), (35, at(0.9)), (50, y)), [[1, 3], [0, 2]])
+
+    def test_short_lines_and_voices_that_said_little_are_left_out(self):
+        self.assertEqual(self.group((70, X), (2, X), (59, [0.0, 0.0, 1.0]), (9, None)), [[0]])
+
+    def test_average_and_not_the_closest_line_decides(self):
+        a, b, c = [1.0, 0.0], [0.8, 0.6], [0.0, 1.0]  # b is near both, a and c have nothing in common
+        self.assertEqual(self.group((70, a), (70, b), (70, c)), [[0, 1], [2]])
+
+    def test_groups_of_one_noisy_voice_are_put_together(self):
+        def line(half: int, n: int) -> list[float]:  # alike 0.46 within a half, 0.40 across, averages above 0.70
+            vector = [0.4**0.5] + [0.0] * 42
+            vector[1 + half], vector[3 + n] = 0.06**0.5, 0.54**0.5
+            return vector
+
+        rows = [(5, line(n // 20, n)) for n in range(40)]
+        with mock.patch.object(voices, "SAME_VOICE", 1.1):
+            self.assertEqual(len(self.group(*rows)), 2)
+        self.assertEqual(self.group(*rows), [list(range(40))])
+
+    def test_nobody(self):
+        self.assertEqual(self.group(), [])
+
+
 class StoreTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

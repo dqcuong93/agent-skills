@@ -355,7 +355,26 @@ The recap skill was run on this transcript twice. The first run stated a contest
 
 After these runs the retry step changed: attempts are compared by the seconds they still lose, speech that stays without text is written as `(lost: N s)` where it was dropped before, and a sentence invented across the recording no longer passes as a good retry. The speech detector also got a 10-minute limit. The numbers above are from before that change. The eval ran once more per skill afterwards (Claude Sonnet, $0.22 and $0.13) with the same results.
 
-Not verified: a real recording after that change; samples from one meeting used in another; a second recording; a laptop run after recordings are cut into pieces; `/meeting:voices` in a headless run; the recap steps that draft the config, name unknown voices, save the note and propose people notes.
+### Two real recordings, 2026-12-25
+
+The 68-minute recording above and a second one of 122 minutes, same PC. Nobody listened to check the names.
+
+| Check | 68 minutes | 122 minutes |
+|---|---|---|
+| Invented stock sentences left | 0 | 0 |
+| Marked lost | 170 s, 154 s once overlaps with real text are cut | 1 passage |
+| Total time | not measured again | about 21.5 minutes |
+| Voices found by `voices.group` | 5 in 1 s | 5 in 4 s (10 before groups with averages alike by 0.70 or more were put together) |
+| Closest two voices left | 0.57 | 0.66 |
+| Rows and characters in the text for reading | 738 to 356, 8% fewer characters | 1587 to 663, 14% fewer |
+
+On the 68-minute recording the groups agree with the names already matched: of 309 named lines in a group, 4 sit in another known person's and 7 in a voice nobody has named. A name given to a voice is matched by the average of its lines. With each voice left out in turn, 13% of its lines got someone else's name, against 16% with a single line as the sample. So a person nobody named can still show up under a wrong `~` name.
+
+The eval ran once more per skill after these changes (Claude Sonnet) with the same results. Its invented vectors hold no unknown voice, so it does not cover naming one.
+
+The 0.70 limit was chosen on these two recordings. 0.66 is close to it: two people could be put together, or one person listed twice, in another room.
+
+Not verified: whether the names and voices are right by ear; the first transcription with the trimmed lost lines (they were trimmed afterwards on saved lines); naming and keeping a voice in a real recap; a laptop run after recordings are cut into pieces; `/meeting:voices` in a headless run; the recap steps that draft the config, name unknown voices, save the note and propose people notes.
 
 ## Still open
 

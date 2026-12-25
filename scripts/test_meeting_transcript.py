@@ -98,6 +98,37 @@ class FindLostTest(unittest.TestCase):
         self.assertEqual(tr.find_lost([Line(0, 10, "một hai")], [(0, 30)], PHRASES), [(10, 30)])
 
 
+class CompactTest(unittest.TestCase):
+    def test_neighbours_with_the_same_mark_are_joined(self):
+        lines = [Line(0, 4, "một", "Mai", True), Line(4, 8, "hai", "Mai", True), Line(8, 9, "ba", "Mai"),
+                 Line(9, 12, "bốn"), Line(12, 15, "năm"), Line(15, 45, "", lost=True), Line(45, 50, "sáu"),
+                 Line(70, 75, "bảy"), Line(76, 80, "tám")]
+        self.assertEqual(tr.compact(lines).splitlines(), [
+            "[00:00] ~Mai: một hai", "[00:08] @Mai: ba", "[00:09] ?: bốn / năm", "[00:15] (lost: 30 s)",
+            "[00:45] ?: sáu / bảy", "[01:16] ?: tám"])
+        self.assertEqual(lines[0].text, "một")
+
+
+class TrimLostTest(unittest.TestCase):
+    def trim(self, *lines):
+        return [(x.start, x.end) for x in tr.trim_lost(list(lines), [(0, 100)]) if x.lost]
+
+    def test_only_the_part_without_text_stays_lost(self):
+        self.assertEqual(self.trim(Line(10, 42, "", lost=True), Line(26, 60, "có chữ")), [(10, 26)])
+        self.assertEqual(self.trim(Line(10, 42, "", lost=True), Line(20, 30, "có chữ")), [(10, 20), (30, 42)])
+
+    def test_slivers_and_silence_are_dropped(self):
+        self.assertEqual(self.trim(Line(10, 42, "", lost=True), Line(10.5, 41.5, "có chữ")), [])
+        lines = [Line(10, 42, "", lost=True), Line(20, 42, "có chữ")]
+        self.assertEqual([x.lost for x in tr.trim_lost(lines, [(20, 42)])], [False])
+
+    def test_a_lost_line_nothing_overlaps_is_untouched(self):
+        self.assertEqual(self.trim(Line(0, 10, "có chữ"), Line(10, 42, "", lost=True)), [(10, 42)])
+
+    def test_two_overlapping_lost_lines_count_once(self):
+        self.assertEqual(self.trim(Line(10, 40, "", lost=True), Line(30, 50, "", lost=True)), [(10, 40), (40, 50)])
+
+
 class PiecesTest(unittest.TestCase):
     def test_a_short_recording_is_one_piece(self):
         self.assertEqual(tr.pieces([(5, 50), (60, 90)], 100, longest=600), [(0, 100)])

@@ -4,6 +4,8 @@
 Usage: pipeline.py run AUDIO --voices STORE [--language vi]
        pipeline.py relabel AUDIO --voices STORE [--once NAME START END]...
        pipeline.py confirm AUDIO START NAME --voices STORE [--line N]
+       pipeline.py name-voice AUDIO NUMBER NAME --voices STORE
+       pipeline.py keep AUDIO NAME --voices STORE [--agreed DATE]
        pipeline.py add-voice AUDIO NAME START END --voices STORE --agreed DATE
        pipeline.py finish AUDIO
 
@@ -55,6 +57,10 @@ def transcript_path(audio: Path) -> Path:
 def cache_path(audio: Path, home: Path = HOME) -> Path:
     key = f"{audio.resolve()}|{audio.stat().st_size}"
     return home / "cache" / f"{hashlib.sha256(key.encode()).hexdigest()[:16]}.json"
+
+
+def reading_path(audio: Path, home: Path = HOME) -> Path:
+    return cache_path(audio, home).with_suffix(".txt")
 
 
 def write_whole(path: Path, text: str) -> None:
@@ -139,7 +145,7 @@ def transcribe(samples, language: str) -> list[tr.Line]:
             if not any(line.lost for line in tr.merge_retry([], window, attempts[-1:], speech, phrases, stuck)):
                 break
         lines = tr.merge_retry(lines, window, attempts, speech, phrases, stuck)
-    return lines
+    return tr.trim_lost(lines, speech)
 
 
 class Listener:
@@ -198,6 +204,17 @@ def run(audio: Path, language: str) -> dict:
     return cache
 
 
+def report_voice(number: int, lines: list[tr.Line]) -> None:
+    """A voice that is mostly unnamed: how long it spoke, and where to listen."""
+    unknown = [line for line in lines if not line.name]
+    total, unnamed = (sum(line.end - line.start for line in some) for some in (lines, unknown))
+    if unnamed * 2 <= total:
+        return
+    longest = sorted(sorted(unknown, key=lambda line: line.start - line.end)[:3], key=lambda line: line.start)
+    times = ", ".join(tr.stamp(line.start) for line in longest)
+    print(f"VOICE {number} unknown, {total / 60:.1f} min, listen at {times}")
+
+
 def finish_labels(audio: Path, cache: dict, store: voices.Store) -> None:
     people = store.people()
     for name, samples in cache["once"].items():
@@ -209,6 +226,12 @@ def finish_labels(audio: Path, cache: dict, store: voices.Store) -> None:
     else:
         write_whole(written, tr.write(lines))
     save_cache(audio, cache)
+    write_whole(reading_path(audio), tr.compact(tr.read(written.read_text(encoding="utf-8"))))
+    print(f"READ {reading_path(audio)}")
+    for number, found in enumerate(cache["groups"], 1):
+        report_voice(number, [lines[i] for i in found])
+    if unsaved := sorted(cache["once"]):
+        print(f"THIS RECORDING ONLY {', '.join(unsaved)}")
     lost, named = sum(line.lost for line in lines), sum(bool(line.name) for line in lines)
     print(f"DONE lines={len(lines)} lost={lost} named={named} unknown={len(lines) - lost - named}")
 
@@ -235,16 +258,40 @@ def confirm(cache: dict, start: str, name: str, store: voices.Store, source: str
         cache["once"].setdefault(name, []).append(vector)
 
 
+def name_voice(cache: dict, number: int, name: str) -> None:
+    """Match this recording against the average of one voice; naming it again replaces the name."""
+    if not 1 <= number <= len(cache["groups"]):
+        raise PipelineError(f"no voice {number}")
+    vector = voices.mean([cache["vectors"][i] for i in cache["groups"][number - 1]])
+    others = {who: [sample for sample in samples if sample != vector] for who, samples in cache["once"].items()}
+    cache["once"] = {who: samples for who, samples in others.items() if samples}
+    cache["once"].setdefault(name, []).append(vector)
+
+
+def keep(cache: dict, name: str, agreed: str, store: voices.Store, source: str) -> None:
+    if name not in cache["once"]:
+        raise PipelineError(f"no sample of {name} in this recording")
+    for vector in cache["once"].pop(name):
+        store.add(name, vector, agreed, source)
+    store.save()
+
+
 def command_line() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("run", "relabel", "confirm", "add-voice", "finish"):
+    for name in ("run", "relabel", "confirm", "name-voice", "keep", "add-voice", "finish"):
         command = commands.add_parser(name)
         command.add_argument("audio", type=Path)
         if name == "confirm":
             command.add_argument("start")
             command.add_argument("name")
             command.add_argument("--line", type=int, help="which one, when several lines start in that second")
+        if name == "name-voice":
+            command.add_argument("number", type=int)
+            command.add_argument("name")
+        if name == "keep":
+            command.add_argument("name")
+            command.add_argument("--agreed", default="", help="the date this person agreed; not needed when stored already")
         if name == "add-voice":
             for argument in ("name", "start", "end"):
                 command.add_argument(argument)
@@ -263,7 +310,10 @@ def execute(args: argparse.Namespace) -> None:
         raise PipelineError(f"no such recording: {args.audio}")
     if args.command == "finish":
         cache_path(args.audio).unlink(missing_ok=True)
+        reading_path(args.audio).unlink(missing_ok=True)
         return
+    if "name" in args:
+        args.name = voices.person(args.name)
     store = voices.Store.load(args.voices)
     if store.model_mismatch:
         print("WARNING stored voices were made with another voice model and are not used")
@@ -277,14 +327,20 @@ def execute(args: argparse.Namespace) -> None:
     cache = run(args.audio, args.language) if args.command == "run" else load_cache(args.audio)
     if not cache or "vectors" not in cache:
         raise PipelineError("nothing cached for this recording; use `run` first")
+    if "groups" not in cache:
+        cache["groups"] = voices.group(cache["lines"], cache["vectors"])
     if (written := transcript_path(args.audio)).is_file():
         tr.adopt_names(written.read_text(encoding="utf-8"), cache["lines"])
     if args.command == "confirm":
         confirm(cache, args.start, args.name, store, f"{args.audio.name} {args.start}", args.line)
+    elif args.command == "name-voice":
+        name_voice(cache, args.number, args.name)
+    elif args.command == "keep":
+        keep(cache, args.name, args.agreed or store.agreed(args.name) or "", store, args.audio.name)
     elif args.command == "relabel" and args.once:
         listener = Listener(decode(args.audio))
         for name, start, end in args.once:
-            cache["once"].setdefault(name, []).append(listener.picked(start, end))
+            cache["once"].setdefault(voices.person(name), []).append(listener.picked(start, end))
     finish_labels(args.audio, cache, store)
 
 

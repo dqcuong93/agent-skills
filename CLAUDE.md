@@ -23,8 +23,8 @@ plugins/qa/skills/finish/                  SKILL.md (calls /qa:review, reads the
 plugins/qa/skills/init-profile/            SKILL.md + profile-template.md
 plugins/meeting/.claude-plugin/plugin.json plugin "meeting", version 0.1.0, not released
 plugins/meeting/scripts/pipeline.py        recording -> named transcript; the only file that imports speech packages, inside functions
-plugins/meeting/scripts/transcript.py      line format, finding lost speech, merging retries (stdlib, unit-tested)
-plugins/meeting/scripts/voices.py          voice store and matching thresholds (stdlib, unit-tested)
+plugins/meeting/scripts/transcript.py      line format, finding lost speech, merging retries, the shorter text for reading (stdlib, unit-tested)
+plugins/meeting/scripts/voices.py          voice store, matching thresholds, grouping unknown voices (stdlib, unit-tested)
 plugins/meeting/scripts/meeting_config.py  the private config note, next recording without a note
 plugins/meeting/scripts/runtime.py         virtualenv and models in ~/.local/share/meeting-plugin, pinned; checksums for the two model files
 plugins/meeting/scripts/lunar.py           solar <-> Vietnamese lunar dates
@@ -76,7 +76,7 @@ docs/acceptance.md                         headless acceptance results and what 
 
 - **Whisper invents stock sentences over real speech** (`meeting`). In the trial a third of an hour-long meeting came back as "subscribe to the channel", and a recap written on top of it had two wrong conclusions. So `transcript.find_lost` flags such windows, `pipeline.py` listens again (same cut, wider, narrower), and what still fails is written as `(lost: N s)`. Never pass `hotwords`: with a name list 2 of 5 windows stayed invented, without it none.
 - **Whisper's memory grows with the length of the file.** An hour in one call took over 4.7 GB and filled an 8 GB laptop. `transcript.pieces` cuts between stretches of speech, and the speech detector ends a stretch after 10 minutes at the latest, so a piece is about 10 minutes at most. Two transcriptions at once also fill it, hence the lock.
-- **Speakers: one voice vector per transcript line, no diarization.** Automatic clustering found 48 speakers in one meeting, and automatic turns merged two people. The thresholds in `voices.match` only hold for `MODEL_ID`. Asking how many people attended was rejected by the owner: attendees are not speakers, and some say only a line or two.
+- **Speakers: one voice vector per transcript line, no diarization.** Automatic clustering found 48 speakers in one meeting, and automatic turns merged two people. `voices.group` therefore only suggests voices to name: lines of 3 seconds or more, voices of a minute or more, and groups whose averages are alike are put together. A name given to a voice becomes a sample to match lines against, never a confirmed name. The thresholds in `voices.match` only hold for `MODEL_ID`. Asking how many people attended was rejected by the owner: attendees are not speakers, and some say only a line or two.
 - **Why `meeting` is a plugin here** (2026-12-24, picked by the owner): it reuses the marketplace, CI and the "generic plugin + private config" split. Rejected: a standalone app (the hard part is judgement, not UI), an existing meeting app (audio goes to a third party and it knows no earlier notes), skill files inside the notes vault (no history, no tests), a separate repo (another marketplace for one plugin). Out of scope: formal minutes, sending messages, live transcription, cloud speech services, native Windows. The config is an ordinary note because a vault's sync may skip hidden folders.
 
 ## Testing

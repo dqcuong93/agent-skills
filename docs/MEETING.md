@@ -24,11 +24,15 @@ Run the commands from inside your notes vault. The first `/meeting:recap`:
 
 On a second machine, install the plugin and run it: the config, notes and voices are already in your synced folders. If the recordings folder has another path there, it asks once and remembers it on that machine only.
 
-Transcription runs in the background on the CPU. It can take longer than the meeting on a laptop, and only one runs at a time.
+Transcription runs in the background on the CPU. A two-hour meeting took about 20 minutes on a 20-thread PC. A laptop can need longer than the meeting itself, and only one runs at a time.
 
 ## Speakers
 
-Without samples every line is `?`. Add one with `/meeting:voices add <name>`: 5 to 10 seconds in a recording where only that person talks. From then on:
+Without samples every line is `?`. There are two ways to name people:
+
+- **During a recap.** The plugin puts lines of the same unknown voice together and offers the ones that spoke most, with times to listen at. You name each voice once. The name holds for this recording only; before saving, the recap asks whether to keep the voice for later meetings.
+- **`/meeting:voices add <name>`**: 5 to 10 seconds in a recording where only that person talks.
+
 
 | In the transcript | Meaning |
 |---|---|

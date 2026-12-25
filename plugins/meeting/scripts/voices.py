@@ -17,6 +17,7 @@ import unicodedata
 from dataclasses import replace
 from datetime import date
 from math import sqrt
+from operator import mul
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -25,6 +26,8 @@ from transcript import Line  # noqa: E402  (sibling module)
 MODEL_ID = "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k"
 MAX_SAMPLES = 5
 MIN_SECONDS = 1.0
+GROUP_LINE, GROUP_TOTAL = 3.0, 60.0  # seconds a line, and a group, needs to count as a voice of its own
+SAME_VOICE = 0.70  # averages of two groups this alike are taken as one person; see docs/acceptance.md
 
 Vector = list[float]
 
@@ -53,6 +56,67 @@ def label(lines: list[Line], vectors: list[Vector | None], people: dict[str, lis
     return out
 
 
+def _unit(vector: Vector) -> Vector:
+    length = sqrt(sum(map(mul, vector, vector)))
+    return [x / length for x in vector]
+
+
+def mean(vectors: list[Vector]) -> Vector:
+    return [round(sum(column) / len(vectors), 6) for column in zip(*map(_unit, vectors), strict=True)]
+
+
+def group(lines: list[Line], vectors: list[Vector | None], min_sim: float = 0.45) -> list[list[int]]:
+    """Line numbers per voice that spoke long enough, longest first (average linkage).
+
+    Short lines and small groups are left out: with them one meeting came back as 48 speakers.
+    """
+    def length(i: int) -> float:
+        return lines[i].end - lines[i].start
+
+    long = [i for i, vector in enumerate(vectors) if vector and not lines[i].lost and length(i) >= GROUP_LINE]
+    units = [_unit(vectors[i]) for i in long]
+    alike = [[0.0] * len(units) for _ in units]
+    for a, one in enumerate(units):
+        for b in range(a):
+            alike[a][b] = alike[b][a] = sum(map(mul, one, units[b]))
+    members = {a: [i] for a, i in enumerate(long)}
+
+    def nearest(a: int) -> tuple[float, int]:
+        return max(((alike[a][b], b) for b in members if b != a), default=(-1.0, a))
+
+    best = {a: nearest(a) for a in members}
+    while best:
+        a = max(best, key=best.__getitem__)
+        similarity, b = best[a]
+        if similarity < min_sim:
+            break
+        size_a, size_b = len(members[a]), len(members[b])
+        members[a] += members.pop(b)
+        del best[b]
+        for c in members:
+            if c != a:
+                alike[a][c] = alike[c][a] = (size_a * alike[a][c] + size_b * alike[b][c]) / (size_a + size_b)
+        for c in members:
+            if c == a or best[c][1] in (a, b):
+                best[c] = nearest(c)
+            else:
+                best[c] = max(best[c], (alike[c][a], a))
+    big = [found for found in members.values() if sum(map(length, found)) >= GROUP_TOTAL]
+    while len(big) > 1:  # a noisy recording splits one person into several groups
+        averages = [mean([vectors[i] for i in found]) for found in big]
+        pairs = ((_cosine(averages[a], averages[b]), a, b) for a in range(len(big)) for b in range(a))
+        similarity, a, b = max(pairs)
+        if similarity < SAME_VOICE:
+            break
+        big[b] += big.pop(a)
+    return sorted(map(sorted, big), key=lambda found: -sum(map(length, found)))
+
+
+def person(name: str) -> str:
+    """One spelling per person, whichever Unicode form it was typed in."""
+    return unicodedata.normalize("NFC", name.strip())
+
+
 class Store:
     def __init__(self, path: Path, people: dict, model: str):
         self.path, self._people, self._model = path, people, model
@@ -63,17 +127,13 @@ class Store:
         data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"model": MODEL_ID, "people": {}}
         return cls(path, data["people"], data["model"])
 
-    @staticmethod
-    def _key(name: str) -> str:
-        return unicodedata.normalize("NFC", name.strip())
-
     def people(self) -> dict[str, list[Vector]]:
         if self.model_mismatch:
             return {}
         return {name: [sample["vector"] for sample in entry["samples"]] for name, entry in self._people.items()}
 
     def agreed(self, name: str) -> str | None:
-        return self._people.get(self._key(name), {}).get("agreed")
+        return self._people.get(person(name), {}).get("agreed")
 
     def add(self, name: str, vector: Vector, agreed: str, source: str) -> None:
         if not agreed:
@@ -81,12 +141,12 @@ class Store:
         date.fromisoformat(agreed)  # raises ValueError on anything that is not a date
         if self.model_mismatch:
             raise ValueError(f"{self.path} was made with another voice model; its samples cannot be mixed")
-        entry = self._people.setdefault(self._key(name), {"samples": []})
+        entry = self._people.setdefault(person(name), {"samples": []})
         entry["agreed"] = agreed
         entry["samples"] = [*entry["samples"], {"vector": list(vector), "source": source}][-MAX_SAMPLES:]
 
     def remove(self, name: str) -> int:
-        return len(self._people.pop(self._key(name), {"samples": []})["samples"])
+        return len(self._people.pop(person(name), {"samples": []})["samples"])
 
     def save(self) -> None:
         handle, temporary = tempfile.mkstemp(dir=self.path.parent, prefix=".voices-")

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -110,6 +111,62 @@ class NamingTest(PipelineCase):
         self.assertIn("ERROR nothing cached", self.cli("relabel", self.audio, "--voices", self.store).stdout)
 
 
+class VoiceTest(PipelineCase):
+    def cached(self):
+        path = super().cached()
+        cache = json.loads(path.read_text())
+        for line, start in zip(cache["lines"], (0, 70, 140), strict=True):
+            line.update(start=start, end=start + 70)
+        path.write_text(json.dumps(cache))
+        self.text.write_text("[00:00] ?: xin chào\n[01:10] ?: tôi đồng ý\n[02:20] ?: xong nhé\n", encoding="utf-8")
+        return path
+
+    def marks(self):
+        return [x.split("] ")[1].split(":")[0] for x in self.text.read_text(encoding="utf-8").splitlines()]
+
+    def call(self, command, *args):
+        return self.cli(command, self.audio, *args, "--voices", self.store).stdout
+
+    def test_unknown_voices_are_reported_until_named(self):
+        self.cached()
+        out = self.call("relabel")
+        self.assertIn("VOICE 1 unknown, 2.3 min, listen at 01:10, 02:20\nVOICE 2 unknown, 1.2 min, listen at 00:00\n", out)
+        out = self.call("name-voice", 1, "Lan")
+        self.assertEqual(self.marks(), ["?", "~Lan", "~Lan"])
+        self.assertNotIn("VOICE 1", out)
+        self.assertIn("VOICE 2", out)
+        self.assertIn("THIS RECORDING ONLY Lan\n", out)
+        self.assertFalse(self.store.exists())
+
+    def test_naming_a_voice_again_replaces_the_name(self):
+        self.cached()
+        self.call("name-voice", 1, "Lan")
+        self.assertIn("THIS RECORDING ONLY Mai\n", self.call("name-voice", 1, "Mai"))
+        self.assertEqual(self.marks(), ["?", "~Mai", "~Mai"])
+
+    def test_no_such_voice(self):
+        self.cached()
+        self.assertIn("ERROR no voice 3", self.call("name-voice", 3, "Lan"))
+
+    def test_keeping_needs_a_date_and_then_nothing_is_left_for_this_recording_only(self):
+        self.cached()
+        self.call("name-voice", 1, "Lan")
+        self.assertIn("ERROR no stored agreement from Lan", self.call("keep", "Lan"))
+        self.assertFalse(self.store.exists())
+        out = self.call("keep", "Lan", "--agreed", "2027-01-04")
+        self.assertNotIn("THIS RECORDING ONLY", out)
+        self.assertEqual(voices.Store.load(self.store).people(), {"Lan": [B]})
+        self.assertEqual(self.marks(), ["?", "~Lan", "~Lan"])
+        self.assertIn("ERROR no sample of Lan", self.call("keep", "Lan"))
+
+    def test_the_text_for_reading_is_shorter_and_goes_away(self):
+        self.cached()
+        path = Path(self.call("relabel").split("READ ")[1].splitlines()[0])
+        self.assertEqual(path.read_text(encoding="utf-8"), self.text.read_text(encoding="utf-8"))
+        self.cli("finish", self.audio)
+        self.assertEqual(list(path.parent.iterdir()), [])
+
+
 class PickedTest(unittest.TestCase):
     def test_only_a_stretch_inside_the_recording(self):
         with mock.patch.object(pipeline.Listener, "__init__", lambda self, samples: setattr(self, "samples", samples)), \
@@ -131,8 +188,8 @@ class AddVoiceTest(PipelineCase):
             store.save()
 
         listener = mock.Mock(return_value=mock.Mock(picked=lambda start, end: B))
-        args = mock.Mock(command="add-voice", audio=self.audio, voices=self.store, start="0", end="5", agreed="2027-01-04")
-        args.name = "Lan"
+        args = argparse.Namespace(command="add-voice", audio=self.audio, voices=self.store, name="Lan",
+                                  start="0", end="5", agreed="2027-01-04")
         with mock.patch.multiple(pipeline, decode=decode, Listener=listener), mock.patch("builtins.print"):
             pipeline.execute(args)
         self.assertEqual(voices.Store.load(self.store).people(), {"Lan": [B]})
@@ -148,7 +205,7 @@ class RunTest(PipelineCase):
         self.cached()
         self.know("Mai", A)
         out = self.cli("run", self.audio, "--voices", self.store)
-        self.assertEqual(out.stdout, "DONE lines=3 lost=0 named=1 unknown=2\n")
+        self.assertEqual(out.stdout.splitlines()[-1] + "\n", "DONE lines=3 lost=0 named=1 unknown=2\n")
 
     def test_a_missing_recording(self):
         self.assertIn("ERROR no such recording", self.cli("run", self.root / "x.m4a", "--voices", self.store).stdout)

@@ -22,6 +22,8 @@ UNCOVERED_SPEECH = 10.0
 WORD_SECONDS = 0.5  # how long the few words of a sparse line are taken to last
 LONGEST_MERGED_WINDOW = 35.0
 LONGEST_PIECE = 600.0
+SHORTEST_LOST = 1.0  # seconds of speech in what is left of a trimmed lost line
+LONGEST_BLOCK = 30.0  # seconds `compact` joins under one time, so a quote can still be found
 
 Span = tuple[float, float]
 
@@ -56,16 +58,34 @@ def read(text: str) -> list[Line]:
     return lines
 
 
+def stamp(start: float) -> str:
+    return f"{int(start) // 60:02d}:{int(start) % 60:02d}"
+
+
 def write(lines: list[Line]) -> str:
     out = []
     for line in lines:
-        stamp = f"[{int(line.start) // 60:02d}:{int(line.start) % 60:02d}]"
+        at = f"[{stamp(line.start)}]"
         if line.lost:
-            out.append(f"{stamp} (lost: {line.end - line.start:.0f} s)")
+            out.append(f"{at} (lost: {line.end - line.start:.0f} s)")
         else:
             who = f"{'~' if line.guessed else '@'}{line.name}" if line.name else "?"
-            out.append(f"{stamp} {who}: {line.text}")
+            out.append(f"{at} {who}: {line.text}")
     return "\n".join(out or [NO_SPEECH]) + "\n"
+
+
+def compact(lines: list[Line]) -> str:
+    """A shorter text for reading: neighbours with the same mark joined. ` / ` is a possible change of speaker."""
+    blocks: list[Line] = []
+    for line in lines:
+        last = blocks[-1] if blocks else None
+        if (last and not last.lost and not line.lost and (last.name, last.guessed) == (line.name, line.guessed)
+                and line.start - last.start < LONGEST_BLOCK):
+            last.text += (" " if line.name else " / ") + line.text
+            last.end = line.end
+        else:
+            blocks.append(replace(line))
+    return write(blocks)
 
 
 def _paired(text: str, lines: list[Line]) -> Iterator[tuple[str, Line | None, Line | None]]:
@@ -194,3 +214,18 @@ def merge_retry(
         if lost < least and not all(line.lost for line in marked):
             best, least = marked, lost
     return sorted([*(line for line in lines if not inside(line)), *best], key=lambda line: line.start)
+
+
+def trim_lost(lines: list[Line], speech: list[Span]) -> list[Line]:
+    """Lost lines cut back to where no other line has text; retries of neighbouring windows overlap."""
+    covered = [(line.start, line.end) for line in lines if not line.lost]
+    out = [line for line in lines if not line.lost]
+    for line in (line for line in lines if line.lost):
+        rest = [(line.start, line.end)]
+        for start, end in covered:
+            rest = [part for s, e in rest for part in ((s, min(e, start)), (max(s, end), e)) if part[1] > part[0]]
+        if rest != [(line.start, line.end)]:
+            rest = [span for span in rest if _seconds(_speech_in(speech, *span)) >= SHORTEST_LOST]
+        out += [replace(line, start=start, end=end) for start, end in rest]
+        covered += rest
+    return sorted(out, key=lambda line: line.start)
