@@ -47,18 +47,47 @@ class FileFormatTest(unittest.TestCase):
         self.assertEqual(tr.read("(no speech found)\n"), [])
 
 
-class FromWordsTest(unittest.TestCase):
+class AtPausesTest(unittest.TestCase):
+    def texts(self, words):
+        return [tr.line_of(line) for line in tr.at_pauses(words)]
+
     def test_a_pause_starts_a_line(self):
         words = [(0.0, 0.3, "chào"), (0.4, 0.8, "anh"), (1.6, 1.8, "dạ")]
-        self.assertEqual(tr.from_words(words), [Line(0.0, 0.8, "chào anh"), Line(1.6, 1.8, "dạ")])
+        self.assertEqual(self.texts(words), [Line(0.0, 0.8, "chào anh"), Line(1.6, 1.8, "dạ")])
 
     def test_long_speech_without_a_pause_is_cut(self):
-        lines = tr.from_words([(n * 0.5, n * 0.5 + 0.5, str(n)) for n in range(50)])
+        lines = self.texts([(n * 0.5, n * 0.5 + 0.5, str(n)) for n in range(50)])
         self.assertTrue(all(line.end - line.start <= tr.LONGEST_LINE for line in lines))
         self.assertEqual(" ".join(line.text for line in lines).split(), [str(n) for n in range(50)])
 
     def test_silence(self):
-        self.assertEqual(tr.from_words([]), [])
+        self.assertEqual(tr.at_pauses([]), [])
+
+
+class AtTurnsTest(unittest.TestCase):
+    A, B, C = [0.9, 0.0, 0.1], [0.1, 0.9, 0.0], [0.0, 0.1, 0.9]
+
+    def cut(self, *talking, seconds=0.5):
+        words = [(n * seconds, (n + 1) * seconds, str(n)) for n in range(len(talking))]
+        parts = tr.at_turns(words, list(talking))
+        self.assertEqual([word for part in parts for word in part], words)
+        return [len(part) for part in parts]
+
+    def test_another_person_starts_a_part(self):
+        self.assertEqual(self.cut(*[self.A] * 4, *[self.B] * 3, *[self.A] * 5), [4, 3, 5])
+
+    def test_one_person_is_not_cut(self):
+        self.assertEqual(self.cut(*[self.B] * 9), [9])
+        self.assertEqual(self.cut(*[[0.0, 0.0, 0.0]] * 9), [9])
+
+    def test_a_short_remark_does_not_cut_the_line(self):
+        self.assertEqual(self.cut(*[self.A] * 4, self.B, *[self.A] * 4), [9])
+
+    def test_a_part_too_short_for_a_voice_joins_its_shorter_neighbour(self):
+        self.assertEqual(self.cut(*[self.A] * 20, *[self.B] * 4, *[self.C] * 12, seconds=0.2), [20, 16])
+
+    def test_both_talking_at_once_stays_with_the_one_who_began(self):
+        self.assertEqual(self.cut(*[self.A] * 4, *[[0.9, 0.9, 0.0]] * 4), [8])
 
 
 class RefreshTest(unittest.TestCase):

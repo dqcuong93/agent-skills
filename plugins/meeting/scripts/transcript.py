@@ -10,6 +10,7 @@ import re
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from itertools import groupby
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -23,10 +24,12 @@ WORD_SECONDS = 0.5  # how long the few words of a sparse line are taken to last
 LONGEST_MERGED_WINDOW = 35.0
 LONGEST_PIECE = 25.0  # what the speech model hears at once
 PAUSE, LONGEST_LINE = 0.7, 10.0  # a line ends at this silence, or before it gets this long; see docs/acceptance.md
+SHORTEST_TURN, TURN_PRICE = 1.0, 0.7  # for `at_turns`; see docs/acceptance.md
 SHORTEST_LOST = 1.0  # seconds of speech in what is left of a trimmed lost line
 LONGEST_BLOCK = 30.0  # seconds `compact` joins under one time, so a quote can still be found
 
 Span = tuple[float, float]
+Word = tuple[float, float, str]
 
 
 @dataclass
@@ -39,16 +42,53 @@ class Line:
     lost: bool = False
 
 
-def from_words(words: list[tuple[float, float, str]]) -> list[Line]:
-    """Lines short enough to hold one speaker, cut at pauses."""
-    lines: list[Line] = []
-    for start, end, word in words:
-        last = lines[-1] if lines else None
-        if last and start - last.end < PAUSE and end - last.start <= LONGEST_LINE:
-            last.text, last.end = f"{last.text} {word}", max(last.end, end)
+def at_pauses(words: list[Word]) -> list[list[Word]]:
+    """The words of each line, cut where nobody talks."""
+    lines: list[list[Word]] = []
+    ended = 0.0
+    for word in words:
+        if lines and word[0] - ended < PAUSE and word[1] - lines[-1][0][0] <= LONGEST_LINE:
+            lines[-1].append(word)
+            ended = max(ended, word[1])
         else:
-            lines.append(Line(start, end, word))
+            lines.append([word])
+            ended = word[1]
     return lines
+
+
+def at_turns(words: list[Word], talking: list[list[float]]) -> list[list[Word]]:
+    """One line cut where another person takes over.
+
+    `talking` says for each word how much each person nearby talks during it, from 0 to 1. A change
+    has a price, so a short "yes" from someone else does not cut the line.
+    """
+    people = range(len(talking[0]))
+    best, came_from = list(talking[0]), []
+    for scores in talking[1:]:
+        top = max(people, key=best.__getitem__)
+        origin = [who if best[who] >= best[top] - TURN_PRICE else top for who in people]
+        came_from.append(origin)
+        best = [scores[who] + max(best[who], best[top] - TURN_PRICE) for who in people]
+    path = [max(people, key=best.__getitem__)]
+    for origin in reversed(came_from):
+        path.append(origin[path[-1]])
+    parts = [([word for _, word in some], who)
+             for who, some in groupby(zip(reversed(path), words, strict=True), key=lambda pair: pair[0])]
+    while len(parts) > 1:  # a part too short to know its voice goes to the shorter neighbour
+        lengths = [part[-1][1] - part[0][0] for part, _ in parts]
+        at = min(range(len(parts)), key=lengths.__getitem__)
+        if lengths[at] >= SHORTEST_TURN:
+            break
+        beside = min((i for i in (at - 1, at + 1) if 0 <= i < len(parts)), key=lengths.__getitem__)
+        first = min(at, beside)
+        parts[first:first + 2] = [(parts[first][0] + parts[first + 1][0], parts[beside][1])]
+        parts = [([word for part, _ in some for word in part], who)
+                 for who, some in ((who, list(some)) for who, some in groupby(parts, key=lambda part: part[1]))]
+    return [part for part, _ in parts]
+
+
+def line_of(words: list[Word]) -> Line:
+    return Line(words[0][0], max(end for _, end, _ in words), " ".join(text for _, _, text in words))
 
 
 def load_phrases(language: str) -> re.Pattern[str]:

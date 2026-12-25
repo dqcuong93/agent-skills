@@ -62,6 +62,12 @@ VOICE_URL = (  # the misspelt release name is the real one
 )
 VOICE_SHA256 = "f1ee61be04000b50392a63442e5dd9feaea7e81dddd494d3647cf1c3d88a1498"
 VOICE_MB = 40
+TURN_URL = (  # pyannote segmentation 3.0: who of the people nearby talks when, without knowing any name
+    "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/"
+    "9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.onnx"
+)
+TURN_SHA256 = "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079"
+TURN_MB = 6
 
 
 class InstallError(Exception):
@@ -99,12 +105,17 @@ def voice_model() -> Path:
     return HOME / "models" / f"{MODEL_ID}.onnx"
 
 
+def turn_model() -> Path:
+    return HOME / "models" / "pyannote-segmentation-3.0.onnx"
+
+
 def status() -> dict:
     kind = "gpu" if gpu() else "cpu"
     # packages for a card also work without one, so a card that is briefly gone installs nothing
     installed = venv_stamp().read_text() if python().exists() and venv_stamp().is_file() else ""
-    states = {"packages": installed in (packages_id(kind), packages_id("gpu")), "voice": voice_model().is_file()}
-    sizes = {"packages": PACKAGES_MB[kind], "voice": VOICE_MB}
+    states = {"packages": installed in (packages_id(kind), packages_id("gpu")), "voice": voice_model().is_file(),
+              "turns": turn_model().is_file()}
+    sizes = {"packages": PACKAGES_MB[kind], "voice": VOICE_MB, "turns": TURN_MB}
     for name in ("small", "large") if kind == "gpu" else ("small",):
         states[name] = all((model_dir(name) / file).is_file() for file in MODEL_FILES)
         sizes[name] = MODELS[name].megabytes
@@ -166,6 +177,8 @@ def install() -> None:
     state = status()
     if state["voice"] == "missing":
         fetch(VOICE_URL, voice_model(), VOICE_SHA256)
+    if state["turns"] == "missing":
+        fetch(TURN_URL, turn_model(), TURN_SHA256)
     for name, model in MODELS.items():
         if state.get(name) == "missing":
             for file in MODEL_FILES:

@@ -33,9 +33,11 @@ class RuntimeTest(unittest.TestCase):
                 path.write_bytes(f"{name} {file}".encode())
             models[name] = runtime.Model((self.web / name).as_uri() + "/", sha(f"{name} model.safetensors".encode()), 1000)
         (self.web / "voice.onnx").write_bytes(b"voice")
+        (self.web / "turns.onnx").write_bytes(b"turns")
         self.made = []
         self.patch(HOME=self.home, MODELS=models, make_venv=self.make_venv, gpu=lambda: False,
-                   VOICE_URL=(self.web / "voice.onnx").as_uri(), VOICE_SHA256=sha(b"voice"))
+                   VOICE_URL=(self.web / "voice.onnx").as_uri(), VOICE_SHA256=sha(b"voice"),
+                   TURN_URL=(self.web / "turns.onnx").as_uri(), TURN_SHA256=sha(b"turns"))
 
     def make_venv(self, kind):
         self.made.append(kind)
@@ -50,13 +52,13 @@ class RuntimeTest(unittest.TestCase):
 
     def test_an_empty_home_misses_everything(self):
         self.assertEqual(runtime.status(), {
-            "packages": "missing", "voice": "missing", "small": "missing", "gpu": False,
-            "download_mb": runtime.PACKAGES_MB["cpu"] + runtime.VOICE_MB + 1000})
+            "packages": "missing", "voice": "missing", "turns": "missing", "small": "missing", "gpu": False,
+            "download_mb": runtime.PACKAGES_MB["cpu"] + runtime.VOICE_MB + runtime.TURN_MB + 1000})
 
     def test_install_then_nothing_left_to_do(self):
         runtime.install()
         self.assertEqual(runtime.status(),
-                         {"packages": "ok", "voice": "ok", "small": "ok", "gpu": False, "download_mb": 0})
+                         {"packages": "ok", "voice": "ok", "turns": "ok", "small": "ok", "gpu": False, "download_mb": 0})
         self.assertFalse(runtime.model_dir("large").exists())
         with mock.patch.object(runtime, "fetch", side_effect=AssertionError("downloaded again")):
             runtime.install()

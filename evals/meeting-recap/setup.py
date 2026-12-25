@@ -43,7 +43,7 @@ def main() -> None:
         store.save()
 
         runtime.HOME = home = run / "home"
-        files = [runtime.python(), runtime.voice_model(),
+        files = [runtime.python(), runtime.voice_model(), runtime.turn_model(),
                  *(runtime.model_dir(name) / f for name in runtime.MODELS for f in runtime.MODEL_FILES)]
         for file in files:
             file.parent.mkdir(parents=True, exist_ok=True)

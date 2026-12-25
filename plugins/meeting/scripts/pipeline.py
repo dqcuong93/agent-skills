@@ -129,6 +129,7 @@ class Recognizer:
             torch.set_num_threads(THREADS)
         folder = runtime.model_dir(name)
         self.samples, self.language, self.torch = samples, language, torch
+        self.turns = Turns(samples)
         self.batch = 8 if name == "large" else 1  # one at a time keeps the processor run under 4 GB
         self.processor = AutoProcessor.from_pretrained(folder)
         self.model = AutoModelForSpeechSeq2Seq.from_pretrained(
@@ -146,10 +147,44 @@ class Recognizer:
             self.processor.decode(out.sequences, skip_special_tokens=True), out.alignment_logits,
             inputs["attention_mask"], language=self.language, audio_chunk_index=inputs.get("audio_chunk_index"),
         )
-        return [line for span, found in zip(spans, timed, strict=True) for line in tr.from_words(timed_words(found, span))]
+        return [tr.line_of(part) for span, found in zip(spans, timed, strict=True)
+                for words in tr.at_pauses(timed_words(found, span)) for part in self.turns.cut(words)]
 
 
-def timed_words(found: dict, span: tr.Span) -> list[tuple[float, float, str]]:
+class Turns:
+    """Cuts a line where another person takes over. The model hears 10 seconds and knows no names."""
+
+    WINDOW = 10.0
+    # what each of its answers means: nobody, one of three people, or two of them at once
+    TALKING = ((0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0), (1, 0, 1), (0, 1, 1))
+
+    def __init__(self, samples):
+        import onnxruntime
+
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = THREADS
+        self.samples, self.session = samples, onnxruntime.InferenceSession(str(runtime.turn_model()), options)
+
+    def cut(self, words: list[tr.Word]) -> list[list[tr.Word]]:
+        import numpy as np
+
+        begin, end = words[0][0], words[-1][1]
+        if len(words) < 2 or end - begin < 2 * tr.SHORTEST_TURN:
+            return [words]
+        total = len(self.samples) / RATE
+        begin = max(0.0, min((begin + end - self.WINDOW) / 2, total - self.WINDOW))
+        first, size = int(begin * RATE), int(self.WINDOW * RATE)
+        audio = np.asarray(self.samples[first:first + size], np.float32)
+        audio = np.pad(audio, (0, size - len(audio)))
+        answers = self.session.run(None, {self.session.get_inputs()[0].name: audio[None, None]})[0][0]
+        talking = np.exp(answers) @ np.array(self.TALKING)  # the answers are logarithms of probabilities
+        rate = len(talking) / self.WINDOW
+        spans = [(max(0, int((start - begin) * rate)), int((stop - begin) * rate)) for start, stop, _ in words]
+        spans = [(min(a, len(talking) - 1), b) for a, b in spans]
+        return tr.at_turns(words, [talking[a:max(a + 1, b)].mean(0).tolist() for a, b in spans])
+
+
+def timed_words(found: dict, span: tr.Span) -> list[tr.Word]:
     """Every word with its time in the recording; one the model could not time gets the time of the word before."""
     untimed = {word["index"]: word["text"] for word in found["unaligned_words"]}
     timed = iter(found["chunks"])

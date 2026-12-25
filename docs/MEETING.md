@@ -20,7 +20,7 @@ claude plugin install meeting@dqcuong93
 Run the commands from inside your notes vault. The first `/meeting:recap`:
 
 1. drafts a config note (folders, language, glossary) and writes it after you agree. It is an ordinary note, so it syncs with the vault;
-2. asks before installing to `~/.local/share/meeting-plugin/`: speech packages, a speech model and a 40 MB voice model. About 2.3 GB on disk, or 11 GB with an NVIDIA card (see below).
+2. asks before installing to `~/.local/share/meeting-plugin/`: speech packages, a speech model, a 40 MB voice model and a 6 MB model that finds where another person takes over. About 2.3 GB on disk, or 11 GB with an NVIDIA card (see below).
 
 On a second machine, install the plugin and run it: the config, notes and voices are already in your synced folders. If the recordings folder has another path there, it asks once and remembers it on that machine only.
 
@@ -34,6 +34,8 @@ Transcription runs in the background, one at a time. It checks for a graphics ca
 When the card is busy or fails, it says so and uses the small model. Languages: Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese (`language` in the config note, as `vi`).
 
 ## Speakers
+
+A line is cut where another person takes over. When two people talk at once, their words stay in one line, under one name or `?`.
 
 Without samples every line is `?`. There are two ways to name people:
 

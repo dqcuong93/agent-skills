@@ -496,7 +496,38 @@ Then `voices.group`, `settle` and `label` on the two recordings above, with A's 
 
 SimAM with its own limits (0.50 and 0.10, groups at 0.55), the model in use with today's. On one thread SimAM needs 373 ms per second of audio against 47 to 54. Listening to only the first 6 or 4 seconds of a line makes it cheaper and brings wrong names on long lines (1.6% and 5% in A). ReDimNet2 B3 is about as cheap as the model in use and gains 2 to 3 words in 100 in B, none in A.
 
-Of the words without a name, 9 in 100 are in lines of 3 seconds or more, 3 in lines under a second, 2 to 3 in between. Two people in one line is a possible cause, not checked.
+Of the words without a name, 9 in 100 are in lines of 3 seconds or more, 3 in lines under a second, 2 to 3 in between.
+
+Two people in one line is the main cause. A model made to find speaker changes (pyannote segmentation 3.0, which knows no names) looked at every line of 3 seconds or more, with the voice model in use:
+
+| Lines with a second speaker | A | B |
+|---|---|---|
+| For 0.5 s or more, lines without a name | 78% of 46 | 83% of 101 |
+| For 0.5 s or more, lines with a name | 34% of 344 | 35% of 544 |
+| For 1 s or more, or 0.5 s at the same time, lines of 3 to 5 s only, without / with a name | 57% / 21% | 62% / 17% |
+
+By that last measure such lines without a name hold 9.0% of all words in A and 11.6% in B. In about 60% of the lines without a name two people talk at once for half a second or more, which no cut can separate. Lines with a name can hold a second person too, whose words then get the wrong name.
+
+Comparing the voice of the two halves of a line does not work as a detector: it reports two people in 51% to 69% of the unnamed lines put together from one person's speech.
+
+### Cutting lines where another person takes over, 2026-12-25
+
+The same small model, now used to cut (`pipeline.Turns`, `transcript.at_turns`). Truth: four real meetings of the AMI corpus (ES2004b, IS1009b, TS3003b, EN2002a; English, one microphone on the table, four people each) where every word has its speaker. The whole pipeline transcribed them; each voice group got the name of the person who spoke most of its words, as an owner naming voices would do:
+
+| Of all words | Right name | Wrong name | No name |
+|---|---|---|---|
+| Before | 82.9% | 6.5% | 10.6% |
+| **Cut, parts of 1 s or more** | 88.5% | 4.2% | 7.3% |
+| Parts of 0.5 s or more | 88.7% | 3.9% | 7.4% |
+| Parts of 1.5 s or more | 87.8% | 4.7% | 7.4% |
+| Cut kept only when every part gets a name | 88.2% | 4.9% | 6.9% |
+| Only lines without a name are cut | 86.6% | 6.9% | 6.4% |
+
+Right names rose in all four meetings; wrong ones fell in three and stayed at 1.6% in the fourth. On the two recordings above, words in a line with a name went from 84% to 87% (A) and from 80% to 88% (B); nobody checked those names by ear. 0.5 s and 1 s are too close to tell apart, and a part under 1 s cannot get a name.
+
+No word was lost or changed in the six meetings, and the lines grew by 3% to 16%. Cutting takes 26 s for the 122 minutes of B.
+
+Not verified: Vietnamese with word-level truth; a laptop.
 
 Not finished: ReDimNet2+, too slow on the processor. A Vietnamese ResNet293 was tried on the two recordings only and did worse than SimAM.
 
