@@ -43,11 +43,12 @@ def main() -> None:
         store.save()
 
         runtime.HOME = home = run / "home"
-        files = [runtime.python(), runtime.voice_model(), *(runtime.whisper_dir() / f for f in runtime.WHISPER_FILES)]
+        files = [runtime.python(), runtime.voice_model(),
+                 *(runtime.model_dir(name) / f for name in runtime.MODELS for f in runtime.MODEL_FILES)]
         for file in files:
             file.parent.mkdir(parents=True, exist_ok=True)
             file.touch()
-        runtime.venv_stamp().write_text(runtime.PACKAGES_ID)
+        runtime.venv_stamp().write_text(runtime.packages_id("gpu"))
         lines = transcript.read(text)
         cache = pipeline.cache_path(audio, home)
         cache.parent.mkdir()

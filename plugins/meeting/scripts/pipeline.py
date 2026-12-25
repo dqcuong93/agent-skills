@@ -36,6 +36,8 @@ from meeting_config import HOME  # noqa: E402
 RATE = 16000
 THREADS = min(8, max(4, (os.cpu_count() or 4) // 2))
 RETRY_PADDING = (0, 4, -3)  # seconds added on both sides of a lost window, tried in this order
+GPU_FREE = 6.0  # GB of the card the large model needs, with some room
+LONGEST_ANSWER = 445  # tokens for one piece; speech never fills it, a model stuck in a loop would
 LONGEST_SAMPLE = 12  # seconds of a line used for its voice vector
 
 
@@ -106,33 +108,92 @@ def decode(audio: Path):
     return samples
 
 
+class Recognizer:
+    """The speech model: the large one on a graphics card, the small one on the processor."""
+
+    def __init__(self, samples, language: str, name: str):
+        os.environ.update(HF_HUB_OFFLINE="1", DISABLE_KERNEL_MAPPING="1")  # load nothing from the network
+        import torch
+        from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
+        from transformers.utils import logging
+
+        logging.set_verbosity_error()  # else a warning per piece
+        logging.disable_progress_bar()
+
+        if name == "large":
+            if not torch.cuda.is_available():
+                raise RuntimeError("PyTorch cannot use it")
+            if (free := torch.cuda.mem_get_info()[0] / 1e9) < GPU_FREE:
+                raise RuntimeError(f"only {free:.1f} GB of its memory is free")
+        else:
+            torch.set_num_threads(THREADS)
+        folder = runtime.model_dir(name)
+        self.samples, self.language, self.torch = samples, language, torch
+        self.batch = 8 if name == "large" else 1  # one at a time keeps the processor run under 4 GB
+        self.processor = AutoProcessor.from_pretrained(folder)
+        self.model = AutoModelForSpeechSeq2Seq.from_pretrained(
+            folder, device_map="cuda" if name == "large" else "cpu",
+            dtype=torch.float16 if name == "large" else torch.float32,
+        ).eval()
+
+    def listen(self, spans: list[tr.Span]) -> list[tr.Line]:
+        audio = [self.samples[int(start * RATE):int(end * RATE)] for start, end in spans]
+        inputs = self.processor.apply_transcription_request(audio, language=self.language)
+        inputs = inputs.to(self.model.device, dtype=self.model.dtype)
+        with self.torch.inference_mode():
+            out = self.model.generate(**inputs, max_new_tokens=LONGEST_ANSWER, return_alignment_logits=True)
+        timed = self.processor.align_word_timestamps(
+            self.processor.decode(out.sequences, skip_special_tokens=True), out.alignment_logits,
+            inputs["attention_mask"], language=self.language, audio_chunk_index=inputs.get("audio_chunk_index"),
+        )
+        return [line for span, found in zip(spans, timed, strict=True) for line in tr.from_words(timed_words(found, span))]
+
+
+def timed_words(found: dict, span: tr.Span) -> list[tuple[float, float, str]]:
+    """Every word with its time in the recording; one the model could not time gets the time of the word before."""
+    untimed = {word["index"]: word["text"] for word in found["unaligned_words"]}
+    timed = iter(found["chunks"])
+    words, last = [], span[0]
+    for index in range(len(found["chunks"]) + len(untimed)):
+        if index in untimed:
+            words.append((last, last, untimed[index]))
+        else:
+            word = next(timed)
+            start, last = (span[0] + at for at in word["timestamp"])
+            words.append((start, last, word["text"]))
+    return words
+
+
 def transcribe(samples, language: str) -> list[tr.Line]:
-    from faster_whisper import WhisperModel
+    if runtime.gpu():
+        try:
+            print("using the large model on the graphics card", flush=True)
+            return listen_to_all(samples, language, "large")
+        except RuntimeError as error:  # out of memory is one too
+            print(f"WARNING the graphics card could not be used ({str(error).split('. ')[0]}); "
+                  "using the small model on the processor", flush=True)
+            gc.collect()
+    return listen_to_all(samples, language, "small")
+
+
+def listen_to_all(samples, language: str, name: str) -> list[tr.Line]:
     from faster_whisper.vad import VadOptions, get_speech_timestamps
 
     phrases = tr.load_phrases(language)
-    options = VadOptions(max_speech_duration_s=tr.LONGEST_PIECE)  # so there is always a place to cut
+    options = VadOptions(max_speech_duration_s=tr.LONGEST_PIECE, min_silence_duration_ms=300)
     speech = [(span["start"] / RATE, span["end"] / RATE) for span in get_speech_timestamps(samples, options)]
     if not speech:
         return []
-    model = WhisperModel(str(runtime.whisper_dir()), device="cpu", compute_type="int8", cpu_threads=THREADS)
-
-    def listen(start: float, end: float):
-        # No hotwords: in the trial a list of names made it invent stock sentences more often.
-        segments, _ = model.transcribe(
-            samples[int(start * RATE):int(end * RATE)].copy(),
-            language=language, vad_filter=True, beam_size=5, condition_on_previous_text=False,
-        )
-        for segment in segments:
-            yield tr.Line(start + segment.start, start + segment.end, segment.text.strip())
-
+    recognizer = Recognizer(samples, language, name)
     total = len(samples) / RATE
-    lines, reported, began = [], 0.0, time.time()
-    for line in (line for piece in tr.pieces(speech, total) for line in listen(*piece)):
-        lines.append(line)
-        if line.end - reported >= 120:
-            reported = line.end
-            print(f"transcribed {line.end / 60:.0f} of {total / 60:.0f} min in {(time.time() - began) / 60:.0f} min", flush=True)
+    # Everything is listened to, quiet parts too: the speech detector misses short remarks.
+    spans, lines, reported, began = tr.pieces(speech, total), [], 0.0, time.time()
+    for first in range(0, len(spans), recognizer.batch):
+        batch = spans[first:first + recognizer.batch]
+        lines += recognizer.listen(batch)
+        if (heard := batch[-1][1]) - reported >= 300:
+            reported = heard
+            print(f"transcribed {heard / 60:.0f} of {total / 60:.0f} min in {(time.time() - began) / 60:.1f} min", flush=True)
     windows, stuck = tr.find_lost(lines, speech, phrases), tr.repeated(lines)
     for number, window in enumerate(windows, 1):
         print(f"listening again {number} of {len(windows)}", flush=True)
@@ -141,7 +202,7 @@ def transcribe(samples, language: str) -> list[tr.Line]:
             start, end = max(0.0, window[0] - padding), min(total, window[1] + padding)
             if end - start < 1:
                 continue
-            attempts.append(list(listen(start, end)))
+            attempts.append(recognizer.listen([(start, end)]))
             if not any(line.lost for line in tr.merge_retry([], window, attempts[-1:], speech, phrases, stuck)):
                 break
         lines = tr.merge_retry(lines, window, attempts, speech, phrases, stuck)
@@ -195,7 +256,7 @@ def run(audio: Path, language: str) -> dict:
                       "move it away and run again to recover them", flush=True)
         else:
             lines = transcribe(samples, language)
-            gc.collect()  # Whisper's memory goes back before the voice model loads
+            gc.collect()  # the speech model's memory goes back before the voice model loads
             save_cache(audio, {"lines": lines, "once": {}})  # the slow part survives an interruption
         cache = {"lines": lines, "once": {}}
     listener = Listener(samples)
@@ -338,6 +399,8 @@ def execute(args: argparse.Namespace) -> None:
         cache_path(args.audio).unlink(missing_ok=True)
         reading_path(args.audio).unlink(missing_ok=True)
         return
+    if args.command == "run" and args.language not in runtime.LANGUAGES:
+        raise PipelineError(f"language {args.language} is not supported; use one of {', '.join(runtime.LANGUAGES)}")
     if "name" in args:
         args.name = voices.person(args.name)
     store = voices.Store.load(args.voices)

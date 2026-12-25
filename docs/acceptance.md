@@ -436,6 +436,70 @@ The step that keeps `BETTER SAMPLE` names ran headless in three two-turn runs (C
 
 Not verified: whether the names and voices are right by ear; the first transcription with the trimmed lost lines (they were trimmed afterwards on saved lines); a laptop run after recordings are cut into pieces; `/meeting:voices` in a headless run; the recap steps that draft the config and propose people notes.
 
+### Cohere Transcribe 2 instead of Whisper, 2026-12-25
+
+Speech models on 150 Vietnamese podcast clips with a reference text (test part of `hynt/MOSS-Transcribe-Diarize-Vietnamese-6000h`):
+
+| Model | Word errors | Words missing |
+|---|---|---|
+| Whisper large-v3-turbo (before) | 15.0% | 6.0% |
+| Whisper large-v3 | 15.4% | 5.6% |
+| Cohere Transcribe 2 | 10.6% | 1.2% |
+| Cohere Transcribe 2 Nano | 10.5% | 1.0% |
+| Qwen3-ASR 1.7B | 10.8% | 1.1% |
+| Gipformer 1.5 | 8.1% | 1.1% |
+
+Word times are published for English, French and Dutch only, so they were checked against the segment times of the same clips. Half of the starts are within 0.1 s and 90% within 0.5 s; the worst 1% are off by 1.7 s. Both sizes give the same result.
+
+The whole pipeline on copies of the two recordings above (A 68 minutes, B 122 minutes), on a PC with 20 threads and an RTX 3060 12 GB. "Before" is the kept Whisper transcript:
+
+| | A before | A | B before | B |
+|---|---|---|---|---|
+| Words | 12625 | about 16000 | 21712 | about 26000 |
+| Stretches marked lost | 4 | 0 | 1 | 0 |
+| Words in a line with a name | 91% | 86% | 52% | 83% |
+| Time on the card | | 109 s | | 176 s |
+
+A without the card, small model: 397 s, 4.1 GB of memory, nothing lost, about as many words.
+
+Lines are cut from word times, and their length decides how many get a name. Of five settings, a pause of 0.7 s and at most 10 s named the most words (86% and 83%; 79% and 80% with 0.4 s). Where a named line covers a line that was named before, the name is the same for 431 of 454 lines in A and 465 of 478 in B. A has fewer words named than before.
+
+On 4 minutes of A, a card without enough free memory and a card that ran out of memory midway both gave the warning and the small model's transcript. The recap and prep eval ran once each and gave the expected results.
+
+Not verified: a run on a laptop with 8 GB of memory; whether the new words are right in the two recordings (there is no reference text); names by ear.
+
+### Other voice models, 2026-12-25
+
+First on the public Vietnam-Celeb test set: 100 speakers, 300 made-up meetings of 6 known people and 3 strangers, each known person stored as the average of twelve 4-second clips. The number is the share of clips of known people named right, with the limits that keep wrong names at 1% of all clips:
+
+| Model | 1.2 s | 2 s | 4 s |
+|---|---|---|---|
+| SimAM-ResNet100 (VoxBlink2) | 91% | 94% | 96% |
+| W2V-BERT 2.0, 580M parameters, two versions | 90%, 87% | 95%, 93% | 96%, 96% |
+| ReDimNet2 B6 and B3, multilingual | 89%, 88% | 94%, 94% | 95%, 96% |
+| ERes2NetV2 | 88% | 93% | 95% |
+| CAM++ tuned for Vietnamese | 88% | 92% | 95% |
+| ERes2Net base, 200k speakers | 87% | 93% | 95% |
+| CAM++ Chinese and English | 80% | 90% | 93% |
+| WeSpeaker ResNet34 | 77% | 87% | 94% |
+| **ERes2Net base, in use** | 75% | 88% | 93% |
+| ERes2Net large | 75% | 87% | 92% |
+| TitaNet large | 58% | 75% | 89% |
+
+Then `voices.group`, `settle` and `label` on the two recordings above, with A's averages as the store for B. There is no listener's truth: "right" is judged on lines of 4 seconds or more that five different models put in the same voice, and on 1.2 and 2 second cuts from them:
+
+| | A, in use | A, SimAM | B, in use | B, SimAM |
+|---|---|---|---|---|
+| Words in a line with a name | 86% | 89% | 85% | 87% |
+| Long lines right / wrong | 98% / 0% | 98% / 0% | 98% / 0% | 99% / 0% |
+| Short cuts right / wrong | 88% / 1.4% | 92% / 1.6% | 84% / 1.8% | 90% / 2.7% |
+
+SimAM with its own limits (0.50 and 0.10, groups at 0.55), the model in use with today's. On one thread SimAM needs 373 ms per second of audio against 47 to 54. Listening to only the first 6 or 4 seconds of a line makes it cheaper and brings wrong names on long lines (1.6% and 5% in A). ReDimNet2 B3 is about as cheap as the model in use and gains 2 to 3 words in 100 in B, none in A.
+
+Of the words without a name, 9 in 100 are in lines of 3 seconds or more, 3 in lines under a second, 2 to 3 in between. Two people in one line is a possible cause, not checked.
+
+Not finished: ReDimNet2+, too slow on the processor. A Vietnamese ResNet293 was tried on the two recordings only and did worse than SimAM.
+
 ## Still open
 
 - `evals/pre-existing` variant c: the stray `Pre-existing CRITICAL` line for a counted finding came back once on 0.7.1 (Sonnet).

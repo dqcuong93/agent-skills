@@ -241,6 +241,11 @@ class RunTest(PipelineCase):
         out = self.cli("run", self.audio, "--voices", self.store)
         self.assertEqual(out.stdout.splitlines()[-1] + "\n", "DONE lines=3 lost=0 named=1 unknown=2\n")
 
+    def test_a_language_the_models_do_not_know(self):
+        args = argparse.Namespace(command="run", audio=self.audio, voices=self.store, language="xx")
+        with self.assertRaisesRegex(pipeline.PipelineError, "language xx is not supported"):
+            pipeline.execute(args)
+
     def test_a_missing_recording(self):
         self.assertIn("ERROR no such recording", self.cli("run", self.root / "x.m4a", "--voices", self.store).stdout)
 
@@ -279,6 +284,46 @@ class RunTest(PipelineCase):
               mock.patch.object(pipeline, "decode", side_effect=pipeline.PipelineError("started over")),
               self.assertRaisesRegex(pipeline.PipelineError, "started over")):
             pipeline.run(self.audio, "vi")
+
+
+class ModelTest(unittest.TestCase):
+    def transcribe(self, gpu, fails=()):
+        used = []
+
+        def listen_to_all(samples, language, name):
+            used.append(name)
+            if name in fails:
+                raise RuntimeError("CUDA out of memory. Tried to allocate 1 GiB. Long details")
+            return [name]
+
+        with (mock.patch.object(pipeline.runtime, "gpu", return_value=gpu), mock.patch("builtins.print") as printed,
+              mock.patch.object(pipeline, "listen_to_all", listen_to_all)):
+            return pipeline.transcribe([], "vi"), used, " ".join(str(call.args[0]) for call in printed.call_args_list)
+
+    def test_the_large_model_only_with_a_card(self):
+        self.assertEqual(self.transcribe(gpu=True)[:2], (["large"], ["large"]))
+        self.assertEqual(self.transcribe(gpu=False), (["small"], ["small"], ""))
+
+    def test_a_card_that_fails_midway_falls_back_to_the_small_model_and_says_so(self):
+        lines, used, printed = self.transcribe(gpu=True, fails=("large",))
+        self.assertEqual((lines, used), (["small"], ["large", "small"]))
+        self.assertIn("WARNING the graphics card could not be used (CUDA out of memory)", printed)
+
+    def test_a_failure_of_the_small_model_is_not_hidden(self):
+        with self.assertRaises(RuntimeError):
+            self.transcribe(gpu=False, fails=("small",))
+
+
+class TimedWordsTest(unittest.TestCase):
+    def test_times_are_in_the_recording_and_a_word_without_one_is_kept(self):
+        found = {"chunks": [{"text": "xin", "timestamp": (0.5, 1.0)}, {"text": "nhé", "timestamp": (2.0, 2.5)}],
+                 "unaligned_words": [{"text": "chào", "index": 1}, {"text": "bạn", "index": 3}]}
+        self.assertEqual(pipeline.timed_words(found, (100.0, 125.0)),
+                         [(100.5, 101.0, "xin"), (101.0, 101.0, "chào"), (102.0, 102.5, "nhé"), (102.5, 102.5, "bạn")])
+
+    def test_only_untimed_words(self):
+        self.assertEqual(pipeline.timed_words({"chunks": [], "unaligned_words": [{"text": "ừ", "index": 0}]}, (7.0, 9.0)),
+                         [(7.0, 7.0, "ừ")])
 
 
 class TimeTest(unittest.TestCase):

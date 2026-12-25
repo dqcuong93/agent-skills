@@ -21,7 +21,8 @@ SPARSE_WORDS, SPARSE_SPEECH = 20, 25.0  # this few words over this many seconds 
 UNCOVERED_SPEECH = 10.0
 WORD_SECONDS = 0.5  # how long the few words of a sparse line are taken to last
 LONGEST_MERGED_WINDOW = 35.0
-LONGEST_PIECE = 600.0
+LONGEST_PIECE = 25.0  # what the speech model hears at once
+PAUSE, LONGEST_LINE = 0.7, 10.0  # a line ends at this silence, or before it gets this long; see docs/acceptance.md
 SHORTEST_LOST = 1.0  # seconds of speech in what is left of a trimmed lost line
 LONGEST_BLOCK = 30.0  # seconds `compact` joins under one time, so a quote can still be found
 
@@ -36,6 +37,18 @@ class Line:
     name: str = ""
     guessed: bool = False
     lost: bool = False
+
+
+def from_words(words: list[tuple[float, float, str]]) -> list[Line]:
+    """Lines short enough to hold one speaker, cut at pauses."""
+    lines: list[Line] = []
+    for start, end, word in words:
+        last = lines[-1] if lines else None
+        if last and start - last.end < PAUSE and end - last.start <= LONGEST_LINE:
+            last.text, last.end = f"{last.text} {word}", max(last.end, end)
+        else:
+            lines.append(Line(start, end, word))
+    return lines
 
 
 def load_phrases(language: str) -> re.Pattern[str]:
@@ -163,7 +176,7 @@ def _uncovered(lines: list[Line], speech: list[Span]) -> list[Span]:
 
 
 def pieces(speech: list[Span], total: float, longest: float = LONGEST_PIECE) -> list[Span]:
-    """The recording cut in the middle of silences, because Whisper's memory grows with the length."""
+    """The recording cut in the middle of pauses, into what the speech model can hear at once."""
     out, start = [], 0.0
     for (_, before), (after, end) in zip(speech, speech[1:], strict=False):
         if end - start > longest:

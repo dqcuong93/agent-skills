@@ -20,11 +20,18 @@ claude plugin install meeting@dqcuong93
 Run the commands from inside your notes vault. The first `/meeting:recap`:
 
 1. drafts a config note (folders, language, glossary) and writes it after you agree. It is an ordinary note, so it syncs with the vault;
-2. asks before downloading about 2 GB to `~/.local/share/meeting-plugin/`: speech packages, the Whisper model, and a 40 MB voice model.
+2. asks before installing to `~/.local/share/meeting-plugin/`: speech packages, a speech model and a 40 MB voice model. About 2.3 GB on disk, or 11 GB with an NVIDIA card (see below).
 
 On a second machine, install the plugin and run it: the config, notes and voices are already in your synced folders. If the recordings folder has another path there, it asks once and remembers it on that machine only.
 
-Transcription runs in the background on the CPU. A two-hour meeting took about 20 minutes on a 20-thread PC. A laptop can need longer than the meeting itself, and only one runs at a time.
+Transcription runs in the background, one at a time. It checks for a graphics card by itself:
+
+| Machine | Speech model | Time, on the PC it was measured on |
+|---|---|---|
+| NVIDIA card with 8 GB or more | [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) | two-hour meeting: 3 minutes (RTX 3060) |
+| Anything else | [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), on the processor | 68-minute meeting: 7 minutes (20 threads), about 4 GB of memory; a laptop is slower |
+
+When the card is busy or fails, it says so and uses the small model. Languages: Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese (`language` in the config note, as `vi`).
 
 ## Speakers
 
@@ -59,5 +66,6 @@ You can also type `@Name:` into the transcript yourself; it is kept. Change it b
 | A word it always mishears | Add it to the glossary in the config note |
 | `ERROR no line of … starts with [mm:ss]` | A transcript made by another tool in another format. Move it away and run again |
 | `ERROR unreadable audio` | The file is still syncing, or cut off. Open it once in a player |
+| `WARNING the graphics card could not be used` | The recording is still transcribed, by the small model. Close what is using the card (a game, another model) and it is used next time |
 | `BUSY` | Another transcription is running |
 | The run was interrupted | Run the same command again. Finished transcription is not repeated |

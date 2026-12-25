@@ -24,18 +24,24 @@ class RuntimeTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        self.home, self.web, self.existing = root / "home", root / "web", root / "existing"
-        self.web.mkdir()
-        self.existing.mkdir()
-        for name in runtime.WHISPER_FILES:
-            (self.web / name).write_bytes(name.encode())
-            (self.existing / name).write_bytes(name.encode())
+        self.home, self.web = root / "home", root / "web"
+        models = {}
+        for name in runtime.MODELS:
+            for file in runtime.MODEL_FILES:
+                path = self.web / name / file
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(f"{name} {file}".encode())
+            models[name] = runtime.Model((self.web / name).as_uri() + "/", sha(f"{name} model.safetensors".encode()), 1000)
         (self.web / "voice.onnx").write_bytes(b"voice")
-        self.patch(HOME=self.home, WHISPER_URL=self.web.as_uri() + "/", WHISPER_SHA256=sha(b"model.bin"),
-                   VOICE_URL=(self.web / "voice.onnx").as_uri(), VOICE_SHA256=sha(b"voice"))
         self.made = []
-        self.patch(make_venv=lambda: (self.made.append(1), runtime.python().parent.mkdir(parents=True),
-                                      runtime.python().touch(), runtime.venv_stamp().write_text(runtime.PACKAGES_ID)))
+        self.patch(HOME=self.home, MODELS=models, make_venv=self.make_venv, gpu=lambda: False,
+                   VOICE_URL=(self.web / "voice.onnx").as_uri(), VOICE_SHA256=sha(b"voice"))
+
+    def make_venv(self, kind):
+        self.made.append(kind)
+        runtime.python().parent.mkdir(parents=True, exist_ok=True)
+        runtime.python().touch()
+        runtime.venv_stamp().write_text(runtime.packages_id(kind))
 
     def patch(self, **values):
         patcher = mock.patch.multiple(runtime, **values)
@@ -43,16 +49,35 @@ class RuntimeTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_an_empty_home_misses_everything(self):
-        status = runtime.status()
-        self.assertEqual([status[k] for k in ("venv", "whisper", "voice")], ["missing"] * 3)
-        self.assertGreater(status["download_mb"], 1600)
+        self.assertEqual(runtime.status(), {
+            "packages": "missing", "voice": "missing", "small": "missing", "gpu": False,
+            "download_mb": runtime.PACKAGES_MB["cpu"] + runtime.VOICE_MB + 1000})
 
     def test_install_then_nothing_left_to_do(self):
         runtime.install()
-        self.assertEqual(runtime.status(), {"venv": "ok", "whisper": "ok", "voice": "ok", "download_mb": 0})
+        self.assertEqual(runtime.status(),
+                         {"packages": "ok", "voice": "ok", "small": "ok", "gpu": False, "download_mb": 0})
+        self.assertFalse(runtime.model_dir("large").exists())
         with mock.patch.object(runtime, "fetch", side_effect=AssertionError("downloaded again")):
             runtime.install()
-        self.assertEqual(len(self.made), 1)
+        self.assertEqual(self.made, ["cpu"])
+
+    def test_a_card_adds_the_large_model_and_keeps_the_small_one_to_fall_back_on(self):
+        self.patch(gpu=lambda: True)
+        runtime.install()
+        self.assertEqual([runtime.status()[key] for key in ("packages", "small", "large")], ["ok"] * 3)
+        self.assertEqual(self.made, ["gpu"])
+
+    def test_a_card_added_later_needs_other_packages(self):
+        runtime.install()
+        self.patch(gpu=lambda: True)
+        self.assertEqual([runtime.status()[key] for key in ("packages", "small", "large")], ["missing", "ok", "missing"])
+
+    def test_a_card_that_is_gone_needs_nothing_new(self):
+        self.patch(gpu=lambda: True)
+        runtime.install()
+        self.patch(gpu=lambda: False)
+        self.assertEqual(runtime.status()["download_mb"], 0)
 
     def test_a_wrong_checksum_leaves_no_file(self):
         self.patch(VOICE_SHA256="0" * 64)
@@ -69,27 +94,37 @@ class RuntimeTest(unittest.TestCase):
             runtime.fetch("https://example.com/config.json", self.home / "config.json")
         self.assertEqual(list(self.home.iterdir()), [])
 
-    def test_an_existing_whisper_folder_is_linked(self):
-        self.patch(WHISPER_URL="file:///nowhere/")
-        runtime.install(whisper_from=self.existing)
-        self.assertEqual(runtime.whisper_dir().resolve(), self.existing.resolve())
-
-    def test_an_existing_folder_with_another_model_is_refused(self):
-        (self.existing / "model.bin").write_bytes(b"other")
-        with self.assertRaises(runtime.InstallError):
-            runtime.install(whisper_from=self.existing)
-        self.assertEqual(runtime.status()["whisper"], "missing")
-
-    def test_a_link_to_a_model_folder_that_is_gone_is_replaced_by_a_download(self):
-        runtime.whisper_dir().parent.mkdir(parents=True)
-        runtime.whisper_dir().symlink_to(self.home / "gone", target_is_directory=True)
-        runtime.install()
-        self.assertEqual(runtime.status()["whisper"], "ok")
-
     def test_other_package_versions_count_as_missing(self):
         runtime.install()
         runtime.venv_stamp().write_text("older")
-        self.assertEqual(runtime.status()["venv"], "missing")
+        self.assertEqual(runtime.status()["packages"], "missing")
+
+
+class GpuTest(unittest.TestCase):
+    def test_only_a_card_with_room_for_the_large_model(self):
+        for out, expected in (("12288\n", True), ("4096\n", False), ("4096\n12288\n", True), ("[N/A]\n", False), ("", False)):
+            with self.subTest(out=out), mock.patch.object(runtime.subprocess, "run", return_value=mock.Mock(stdout=out)):
+                self.assertIs(runtime.gpu(), expected)
+
+    def test_no_driver(self):
+        with mock.patch.object(runtime.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertFalse(runtime.gpu())
+
+
+class VenvTest(unittest.TestCase):
+    def commands(self, kind, uv):
+        with (tempfile.TemporaryDirectory() as tmp, mock.patch.object(runtime, "HOME", Path(tmp)),
+              mock.patch.object(runtime.shutil, "which", return_value=uv), mock.patch.object(runtime, "PYTHON_VERSION", (3, 0)),
+              mock.patch.object(runtime.subprocess, "run") as run):
+            (Path(tmp) / "venv").mkdir()
+            runtime.make_venv(kind)
+            return run.call_args.args[0]
+
+    def test_without_a_card_the_small_build_of_pytorch_is_installed(self):
+        self.assertIn("--torch-backend", self.commands("cpu", "/bin/uv"))
+        self.assertIn(runtime.TORCH_CPU, self.commands("cpu", None))
+        for uv in ("/bin/uv", None):
+            self.assertFalse({"--torch-backend", runtime.TORCH_CPU} & set(self.commands("gpu", uv)))
 
 
 if __name__ == "__main__":

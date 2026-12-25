@@ -47,6 +47,20 @@ class FileFormatTest(unittest.TestCase):
         self.assertEqual(tr.read("(no speech found)\n"), [])
 
 
+class FromWordsTest(unittest.TestCase):
+    def test_a_pause_starts_a_line(self):
+        words = [(0.0, 0.3, "chào"), (0.4, 0.8, "anh"), (1.6, 1.8, "dạ")]
+        self.assertEqual(tr.from_words(words), [Line(0.0, 0.8, "chào anh"), Line(1.6, 1.8, "dạ")])
+
+    def test_long_speech_without_a_pause_is_cut(self):
+        lines = tr.from_words([(n * 0.5, n * 0.5 + 0.5, str(n)) for n in range(50)])
+        self.assertTrue(all(line.end - line.start <= tr.LONGEST_LINE for line in lines))
+        self.assertEqual(" ".join(line.text for line in lines).split(), [str(n) for n in range(50)])
+
+    def test_silence(self):
+        self.assertEqual(tr.from_words([]), [])
+
+
 class RefreshTest(unittest.TestCase):
     def test_only_names_change(self):
         text = "# Title\n[00:01] một\nghi chú\n[00:05] ?: hai\n"

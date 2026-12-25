@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Check and install what the pipeline needs: a virtualenv and two models. Standard library only.
+"""Check and install what the pipeline needs: a virtualenv, speech models and a voice model. Standard library only.
 
-Usage: runtime.py status | runtime.py install [--whisper-from DIR]
+Usage: runtime.py status | runtime.py install
 
 Everything lives in ~/.local/share/meeting-plugin. Nothing is installed without `install`.
+With an NVIDIA card that is big enough, the large speech model is installed beside the small one.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import urllib.request
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from meeting_config import HOME  # noqa: E402  (sibling module)
@@ -23,19 +25,37 @@ from voices import MODEL_ID  # noqa: E402
 
 PYTHON_VERSION = (3, 12)
 PACKAGES = (
-    "faster-whisper==1.2.1", "av==15.1.0", "ctranslate2==4.9.4",
-    "onnxruntime==1.32.0", "numpy==2.5.5", "sherpa-onnx==2.0.4",
+    "transformers==5.27.1", "torch==2.16.0", "torchaudio==2.11.1", "accelerate==1.16.0",
+    "faster-whisper==1.2.1", "ctranslate2==4.9.4", "onnxruntime==1.32.0",  # only to decode audio and find speech
+    "av==15.1.0", "numpy==2.5.5", "sherpa-onnx==2.0.4",
 )
-PACKAGES_ID = "\n".join(PACKAGES)
-PACKAGES_MB = 400
+TORCH_CPU = "https://download.pytorch.org/whl/cpu"
+PACKAGES_MB = {"cpu": 1300, "gpu": 6000}
+GPU_MB = 7500  # the large model takes about 5 GB of the card
 
-WHISPER_URL = (
-    "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/"
-    "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/"
+
+class Model(NamedTuple):
+    url: str
+    sha256: str
+    megabytes: int
+
+
+MODELS = {
+    "small": Model(
+        "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano/resolve/d99838e261282b5198596c33d7a106ca66230ff0/",
+        "4b59b6cec716eb988ac7e2e519293d42c5ddd6c615f58914849508f6d2bedc14", 920,
+    ),
+    "large": Model(
+        "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/",
+        "fa297096a0ca09110b7d21c89a8987ed5e8bfbd377809221dd45f0da11319e30", 4300,
+    ),
+}
+MODEL_FILES = (
+    "config.json", "generation_config.json", "processor_config.json", "tokenizer.json", "tokenizer_config.json",
+    "special_tokens_map.json", "chat_template.jinja",
+    "alignment_tokenizer/tokenizer.json", "alignment_tokenizer/tokenizer_config.json", "model.safetensors",
 )
-WHISPER_FILES = ("config.json", "preprocessor_config.json", "tokenizer.json", "vocabulary.json", "model.bin")
-WHISPER_SHA256 = "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da"
-WHISPER_MB = 1620
+LANGUAGES = ("ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh")
 
 VOICE_URL = (  # the misspelt release name is the real one
     f"https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/{MODEL_ID}.onnx"
@@ -56,8 +76,23 @@ def venv_stamp() -> Path:
     return HOME / "venv" / "packages.txt"
 
 
-def whisper_dir() -> Path:
-    return HOME / "models" / "whisper"
+def model_dir(name: str) -> Path:
+    return HOME / "models" / name
+
+
+def gpu() -> bool:
+    """An NVIDIA card with room for the large model."""
+    command = [shutil.which("nvidia-smi") or "/usr/lib/wsl/lib/nvidia-smi",
+               "--query-gpu=memory.total", "--format=csv,noheader,nounits"]
+    try:
+        out = subprocess.run(command, capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return any(int(size) >= GPU_MB for size in out.split() if size.isdigit())
+
+
+def packages_id(kind: str) -> str:
+    return "\n".join((kind, *PACKAGES))
 
 
 def voice_model() -> Path:
@@ -65,12 +100,16 @@ def voice_model() -> Path:
 
 
 def status() -> dict:
-    venv = python().exists() and venv_stamp().is_file() and venv_stamp().read_text() == PACKAGES_ID
-    whisper = all((whisper_dir() / name).is_file() for name in WHISPER_FILES)
-    voice = voice_model().is_file()
-    megabytes = (0 if venv else PACKAGES_MB) + (0 if whisper else WHISPER_MB) + (0 if voice else VOICE_MB)
-    states = {"venv": venv, "whisper": whisper, "voice": voice}
-    return {key: "ok" if ok else "missing" for key, ok in states.items()} | {"download_mb": megabytes}
+    kind = "gpu" if gpu() else "cpu"
+    # packages for a card also work without one, so a card that is briefly gone installs nothing
+    installed = venv_stamp().read_text() if python().exists() and venv_stamp().is_file() else ""
+    states = {"packages": installed in (packages_id(kind), packages_id("gpu")), "voice": voice_model().is_file()}
+    sizes = {"packages": PACKAGES_MB[kind], "voice": VOICE_MB}
+    for name in ("small", "large") if kind == "gpu" else ("small",):
+        states[name] = all((model_dir(name) / file).is_file() for file in MODEL_FILES)
+        sizes[name] = MODELS[name].megabytes
+    return {key: "ok" if ok else "missing" for key, ok in states.items()} | {
+        "gpu": kind == "gpu", "download_mb": sum(sizes[key] for key, ok in states.items() if not ok)}
 
 
 def _check(path: Path, sha256: str) -> None:
@@ -102,56 +141,48 @@ def fetch(url: str, target: Path, sha256: str | None = None) -> None:
         part.unlink(missing_ok=True)
 
 
-def make_venv() -> None:
+def make_venv(kind: str) -> None:
     folder = HOME / "venv"
     version = ".".join(map(str, PYTHON_VERSION))
+    cpu = kind == "cpu"
     try:
         if uv := shutil.which("uv"):
             subprocess.run([uv, "venv", "-q", "--clear", "--python", version, str(folder)], check=True)
-            subprocess.run([uv, "pip", "install", "-q", "--python", str(python()), *PACKAGES], check=True)
+            subprocess.run([uv, "pip", "install", "-q", "--python", str(python()),
+                            *(("--torch-backend", "cpu") if cpu else ()), *PACKAGES], check=True)
         elif sys.version_info >= PYTHON_VERSION:
             subprocess.run([sys.executable, "-m", "venv", "--clear", str(folder)], check=True)
-            subprocess.run([str(python()), "-m", "pip", "install", "-q", *PACKAGES], check=True)
+            subprocess.run([str(python()), "-m", "pip", "install", "-q",
+                            *(("--extra-index-url", TORCH_CPU) if cpu else ()), *PACKAGES], check=True)
         else:
             raise InstallError(f"needs uv, or Python {version} or newer")
     except subprocess.CalledProcessError as error:
         raise InstallError(f"virtualenv: {error}") from error
-    venv_stamp().write_text(PACKAGES_ID)
+    venv_stamp().write_text(packages_id(kind))
 
 
-def install(whisper_from: Path | None = None) -> None:
+def install() -> None:
     HOME.mkdir(parents=True, exist_ok=True)
     state = status()
     if state["voice"] == "missing":
         fetch(VOICE_URL, voice_model(), VOICE_SHA256)
-    if state["whisper"] == "missing":
-        if whisper_dir().is_symlink():  # the folder it points to is gone or incomplete
-            whisper_dir().unlink()
-        if whisper_from:
-            missing = [name for name in WHISPER_FILES if not (whisper_from / name).is_file()]
-            if missing:
-                raise InstallError(f"{whisper_from} lacks {', '.join(missing)}")
-            _check(whisper_from / "model.bin", WHISPER_SHA256)
-            whisper_dir().parent.mkdir(parents=True, exist_ok=True)
-            if whisper_dir().exists():  # an interrupted download
-                shutil.rmtree(whisper_dir())
-            whisper_dir().symlink_to(whisper_from.resolve(), target_is_directory=True)
-        else:
-            for name in WHISPER_FILES:
-                fetch(WHISPER_URL + name, whisper_dir() / name, WHISPER_SHA256 if name == "model.bin" else None)
-    if state["venv"] == "missing":
-        make_venv()
+    for name, model in MODELS.items():
+        if state.get(name) == "missing":
+            for file in MODEL_FILES:
+                fetch(model.url + file, model_dir(name) / file, model.sha256 if file == "model.safetensors" else None)
+    if state["packages"] == "missing":
+        make_venv("gpu" if state["gpu"] else "cpu")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status")
-    commands.add_parser("install").add_argument("--whisper-from", type=Path, help="reuse this model folder")
+    commands.add_parser("install")
     args = parser.parse_args()
     if args.command == "install":
         try:
-            install(args.whisper_from)
+            install()
         except InstallError as error:
             print(f"ERROR {error}")
             return 1
