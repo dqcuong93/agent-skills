@@ -43,6 +43,8 @@ Without samples every line is `?`. There are two ways to name people:
 - **`/meeting:voices add <name>`**: 5 to 10 seconds in a recording where only that person talks. A later recap replaces it with the average of their voice, which names many more lines; after that, `add` stores nothing for them.
 
 
+Each line starts with its time, to a tenth of a second (`[46:52.1]`). Leave the tenths in: voices are compared again from these times.
+
 | In the transcript | Meaning |
 |---|---|
 | `~Name:` | matched by voice, a guess |

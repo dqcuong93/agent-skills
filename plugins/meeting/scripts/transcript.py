@@ -1,7 +1,8 @@
 """Transcript lines: the file format, finding speech the transcription lost, merging retries.
 
-A line is `[mm:ss] ~Name: text` (matched by voice, a guess), `[mm:ss] @Name: text` (confirmed by
-the owner), `[mm:ss] ?: text` (unknown) or `[mm:ss] (lost: 30 s)`. Standard library only.
+A line is `[mm:ss.t] ~Name: text` (matched by voice, a guess), `[mm:ss.t] @Name: text` (confirmed by
+the owner), `[mm:ss.t] ?: text` (unknown) or `[mm:ss.t] (lost: 30 s)`. The tenth is there because voices
+are compared again from these times; it may be missing. Standard library only.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 NO_SPEECH = "(no speech found)"
-LINE = re.compile(r"\[(\d+):(\d\d)\] (?:\(lost: (\d+) s\)|(?:([~@])([^:]+): |\?: )?(.*))$")
+LINE = re.compile(r"\[(\d+):(\d\d(?:\.\d)?)\] (?:\(lost: (\d+) s\)|(?:([~@])([^:]+): |\?: )?(.*))$")
 
 REPEATS, REPEAT_WORDS = 3, 6  # a sentence this long, said this often, is invented
 SPARSE_WORDS, SPARSE_SPEECH = 20, 25.0  # this few words over this many seconds of speech
@@ -104,7 +105,7 @@ def read(text: str) -> list[Line]:
     for raw in text.splitlines():
         if match := LINE.match(raw):
             minutes, seconds, lost, mark, name, words = match.groups()
-            start = int(minutes) * 60 + int(seconds)
+            start = int(minutes) * 60 + float(seconds)
             lines.append(Line(start, start + int(lost or 0), words or "", name or "", mark == "~", bool(lost)))
     for line, following in zip(lines, lines[1:], strict=False):
         if not line.lost:
@@ -116,20 +117,24 @@ def stamp(start: float) -> str:
     return f"{int(start) // 60:02d}:{int(start) % 60:02d}"
 
 
+def _row(at: str, line: Line) -> str:
+    if line.lost:
+        return f"[{at}] (lost: {line.end - line.start:.0f} s)"
+    who = f"{'~' if line.guessed else '@'}{line.name}" if line.name else "?"
+    return f"[{at}] {who}: {line.text}"
+
+
 def write(lines: list[Line]) -> str:
-    out = []
-    for line in lines:
-        at = f"[{stamp(line.start)}]"
-        if line.lost:
-            out.append(f"{at} (lost: {line.end - line.start:.0f} s)")
-        else:
-            who = f"{'~' if line.guessed else '@'}{line.name}" if line.name else "?"
-            out.append(f"{at} {who}: {line.text}")
-    return "\n".join(out or [NO_SPEECH]) + "\n"
+    """Tenths are cut off, not rounded, so a line stays in the second `_paired` looks for it."""
+    rows = [_row(f"{stamp(line.start)}.{int(line.start * 10) % 10}", line) for line in lines]
+    return "\n".join(rows or [NO_SPEECH]) + "\n"
 
 
 def compact(lines: list[Line]) -> str:
-    """A shorter text for reading: neighbours with the same mark joined. ` / ` is a possible change of speaker."""
+    """A shorter text for reading: whole seconds, neighbours with the same mark joined.
+
+    ` / ` is a possible change of speaker.
+    """
     blocks: list[Line] = []
     for line in lines:
         last = blocks[-1] if blocks else None
@@ -139,7 +144,7 @@ def compact(lines: list[Line]) -> str:
             last.end = line.end
         else:
             blocks.append(replace(line))
-    return write(blocks)
+    return "\n".join([_row(stamp(line.start), line) for line in blocks] or [NO_SPEECH]) + "\n"
 
 
 def _paired(text: str, lines: list[Line]) -> Iterator[tuple[str, Line | None, Line | None]]:
@@ -158,7 +163,8 @@ def refresh(text: str, lines: list[Line]) -> str:
     out = []
     for raw, own, line in _paired(text, lines):
         if own and line and not own.lost:
-            raw = write([replace(own, name=line.name, guessed=line.guessed)]).rstrip("\n")
+            at = raw[1:raw.index("]")]  # as it was: a file without tenths gets none
+            raw = _row(at, replace(own, name=line.name, guessed=line.guessed))
         out.append(raw)
     return "\n".join(out) + "\n"
 

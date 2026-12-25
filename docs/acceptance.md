@@ -529,6 +529,21 @@ No word was lost or changed in the six meetings, and the lines grew by 3% to 16%
 
 Not verified: Vietnamese with word-level truth; a laptop.
 
+### Running again after `finish`, 2026-12-25
+
+`finish` deletes the cache, so the next `run` compares voices from the times in the transcript. Those were whole seconds. Recording B, against its first run (87.9% of the words named):
+
+| Times read back | Named | Lost their name | Got one | Other person |
+|---|---|---|---|---|
+| Whole seconds (before) | 83.7% | 7.4% | 3.3% | 0.0% |
+| Whole seconds, each line moved by half a second | 79.2% | 11.6% | 3.0% | 0.0% |
+| Whole seconds, each line without its first second | 86.8% | 4.5% | 3.4% | 0.1% |
+| **Tenths (now)** | 88.5% | 2.7% | 3.3% | 0.0% |
+
+Recording A with tenths: 87.2% on the first run, 89.6% on the second (1.5% lost their name, 3.9% got one). Some change stays because a line read back ends where the next one starts, pause included. Nobody checked by ear whether the names that came or went are right. Transcripts written before this have whole seconds and need a new transcription.
+
+Three lines of B that hold two people, by the owner's ear, are still not cut: in two (0.4 s and 1.0 s) the model hears one person, in the third (2.0 s) both talk at once.
+
 Not finished: ReDimNet2+, too slow on the processor. A Vietnamese ResNet293 was tried on the two recordings only and did worse than SimAM.
 
 ## Still open

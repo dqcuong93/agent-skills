@@ -19,20 +19,26 @@ STOCK = "Hãy subscribe cho kênh Mây Xanh Để không bỏ lỡ những video
 class FileFormatTest(unittest.TestCase):
     def test_round_trip(self):
         lines = [
-            Line(5, 9, "chào cả nhà", "Mai", guessed=True),
+            Line(5.5, 9, "chào cả nhà", "Mai", guessed=True),
             Line(9, 40, "", lost=True),
             Line(40, 4040, "mười giờ: họp tiếp", "Lan Anh"),
             Line(4040, 4042, "ai nói đó"),
         ]
         text = tr.write(lines)
         self.assertEqual(text.splitlines(), [
-            "[00:05] ~Mai: chào cả nhà", "[00:09] (lost: 31 s)",
-            "[00:40] @Lan Anh: mười giờ: họp tiếp", "[67:20] ?: ai nói đó",
+            "[00:05.5] ~Mai: chào cả nhà", "[00:09.0] (lost: 31 s)",
+            "[00:40.0] @Lan Anh: mười giờ: họp tiếp", "[67:20.0] ?: ai nói đó",
         ])
         again = tr.read(text)
         self.assertEqual([(x.start, x.text, x.name, x.guessed, x.lost) for x in again],
                          [(x.start, x.text, x.name, x.guessed, x.lost) for x in lines])
         self.assertEqual([x.end for x in again[:3]], [9, 40, 4040])
+
+    def test_a_line_stays_in_its_second(self):
+        self.assertEqual(tr.write([Line(5.99, 7, "dạ")]), "[00:05.9] ?: dạ\n")
+
+    def test_the_text_for_reading_has_whole_seconds(self):
+        self.assertEqual(tr.compact([Line(5.99, 7, "dạ")]), "[00:05] ?: dạ\n")
 
     def test_plain_lines_have_no_name(self):
         line, = tr.read("# Title\n\n[01:02] ví dụ: làm trước")
@@ -112,8 +118,8 @@ class RefreshEditedTest(unittest.TestCase):
 
     def test_a_line_the_owner_deleted_or_added_does_not_shift_names(self):
         lines = [Line(1, 5, "một", "Mai", True), Line(5, 9, "hai", "Lan", True), Line(9, 12, "ba", "Tú", True)]
-        text = "[00:01] ?: một\n[00:07] ?: thêm\n[00:09] ?: ba\n"
-        self.assertEqual(tr.refresh(text, lines), "[00:01] ~Mai: một\n[00:07] ?: thêm\n[00:09] ~Tú: ba\n")
+        text = "[00:01.4] ?: một\n[00:07] ?: thêm\n[00:09] ?: ba\n"
+        self.assertEqual(tr.refresh(text, lines), "[00:01.4] ~Mai: một\n[00:07] ?: thêm\n[00:09] ~Tú: ba\n")
 
     def test_two_lines_in_the_same_second_keep_their_order(self):
         lines = [Line(1, 1.4, "một", "Mai", True), Line(1.4, 5, "hai", "Lan", True)]
