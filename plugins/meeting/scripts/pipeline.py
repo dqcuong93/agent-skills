@@ -215,10 +215,20 @@ def report_voice(number: int, lines: list[tr.Line]) -> None:
     print(f"VOICE {number} unknown, {total / 60:.1f} min, listen at {times}")
 
 
-def finish_labels(audio: Path, cache: dict, store: voices.Store) -> None:
+def averages(cache: dict) -> list[voices.Vector]:
+    return [voices.mean([cache["vectors"][i] for i in found]) for found in cache["groups"]]
+
+
+def known(cache: dict, store: voices.Store) -> dict[str, list[voices.Vector]]:
     people = store.people()
     for name, samples in cache["once"].items():
         people[name] = people.get(name, []) + samples
+    return people
+
+
+def finish_labels(audio: Path, cache: dict, store: voices.Store) -> None:
+    before = known(cache, store)
+    people = voices.settle(averages(cache), before)
     cache["lines"] = lines = voices.label(cache["lines"], cache["vectors"], people)
     written = transcript_path(audio)
     if written.is_file():
@@ -230,6 +240,9 @@ def finish_labels(audio: Path, cache: dict, store: voices.Store) -> None:
     print(f"READ {reading_path(audio)}")
     for number, found in enumerate(cache["groups"], 1):
         report_voice(number, [lines[i] for i in found])
+    if better := [name for name in sorted(store.people())
+                  if name not in cache["once"] and not store.has_average(name) and people[name] != before[name]]:
+        print(f"BETTER SAMPLE {', '.join(better)}")
     if unsaved := sorted(cache["once"]):
         print(f"THIS RECORDING ONLY {', '.join(unsaved)}")
     lost, named = sum(line.lost for line in lines), sum(bool(line.name) for line in lines)
@@ -252,6 +265,8 @@ def confirm(cache: dict, start: str, name: str, store: voices.Store, source: str
     if not vector:
         return
     if agreed := store.agreed(name):
+        if store.has_average(name):  # one line beside an average only blurs it
+            return
         store.add(name, vector, agreed, source)
         store.save()
     else:
@@ -262,18 +277,25 @@ def name_voice(cache: dict, number: int, name: str) -> None:
     """Match this recording against the average of one voice; naming it again replaces the name."""
     if not 1 <= number <= len(cache["groups"]):
         raise PipelineError(f"no voice {number}")
-    vector = voices.mean([cache["vectors"][i] for i in cache["groups"][number - 1]])
+    vector = averages(cache)[number - 1]
     others = {who: [sample for sample in samples if sample != vector] for who, samples in cache["once"].items()}
     cache["once"] = {who: samples for who, samples in others.items() if samples}
     cache["once"].setdefault(name, []).append(vector)
 
 
 def keep(cache: dict, name: str, agreed: str, store: voices.Store, source: str) -> None:
-    if name not in cache["once"]:
+    """Remember someone by the average of their voice here, or by the lines picked when there is none."""
+    people = known(cache, store)
+    found = [average for average in averages(cache) if voices.match(average, people, voices.OWN_VOICE) == name]
+    if not found and name not in cache["once"]:
         raise PipelineError(f"no sample of {name} in this recording")
-    for vector in cache["once"].pop(name):
-        store.add(name, vector, agreed, source)
+    if found:
+        store.add_averages(name, found, agreed, source)
+    else:
+        for vector in cache["once"][name]:
+            store.add(name, vector, agreed, source)
     store.save()
+    cache["once"].pop(name, None)
 
 
 def command_line() -> argparse.Namespace:

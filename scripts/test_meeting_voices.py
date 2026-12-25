@@ -65,6 +65,22 @@ class LabelTest(unittest.TestCase):
         self.assertEqual((out[0].name, out[0].guessed), ("", False))
 
 
+class SettleTest(unittest.TestCase):
+    def test_a_voice_that_is_clearly_someone_replaces_their_samples(self):
+        self.assertEqual(voices.settle([at(0.65)], {"Mai": [X], "Lan": [[0.0, 0.0, 1.0]]}),
+                         {"Mai": [at(0.65)], "Lan": [[0.0, 0.0, 1.0]]})
+
+    def test_both_halves_of_a_split_voice_count(self):
+        self.assertEqual(voices.settle([at(0.9), at(0.7)], {"Mai": [X]}), {"Mai": [at(0.9), at(0.7)]})
+
+    def test_a_voice_nobody_named_takes_its_lines_from_everyone_else(self):
+        people = voices.settle([at(0.55)], {"Mai": [X]})
+        self.assertEqual(people["Mai"], [X])
+        self.assertEqual(voices.match(at(0.55), {"Mai": [X]}), "Mai")
+        lines = voices.label([Line(0, 5, "a"), Line(5, 10, "b")], [at(0.55), X], people)
+        self.assertEqual([(x.name, x.guessed) for x in lines], [("", False), ("Mai", True)])
+
+
 class GroupTest(unittest.TestCase):
     def group(self, *rows):
         """rows of (seconds, vector); returns the line numbers per voice."""
@@ -125,6 +141,20 @@ class StoreTest(unittest.TestCase):
         for n in range(6):
             self.store.add("Mai", [float(n), 1.0], agreed="2027-01-04", source=str(n))
         self.assertEqual([v[0] for v in self.store.people()["Mai"]], [1, 2, 3, 4, 5])
+
+    def test_averages_replace_lines_and_the_same_recording_counts_once(self):
+        self.store.add("Mai", X, agreed="2027-01-04", source="1.m4a 00:10")
+        self.assertFalse(self.store.has_average("Mai"))
+        for source, similarity in (("1.m4a", 0.9), ("2.m4a", 0.8), ("2.m4a", 0.7)):
+            self.store.add_averages("Mai", [at(similarity)], agreed="2027-01-04", source=source)
+        self.assertEqual(self.store.people(), {"Mai": [at(0.9), at(0.7)]})
+        self.store.save()
+        self.assertTrue(voices.Store.load(self.path).has_average("Mai"))
+
+    def test_no_average_without_agreement(self):
+        with self.assertRaises(ValueError):
+            self.store.add_averages("Mai", [X], agreed="", source="s")
+        self.assertEqual(self.store.people(), {})
 
     def test_accents_in_either_unicode_form_are_one_person(self):
         for form in ("NFC", "NFD"):

@@ -31,7 +31,7 @@ Transcription runs in the background on the CPU. A two-hour meeting took about 2
 Without samples every line is `?`. There are two ways to name people:
 
 - **During a recap.** The plugin puts lines of the same unknown voice together and offers the ones that spoke most, with times to listen at. You name each voice once. The name holds for this recording only; before saving, the recap asks whether to keep the voice for later meetings.
-- **`/meeting:voices add <name>`**: 5 to 10 seconds in a recording where only that person talks.
+- **`/meeting:voices add <name>`**: 5 to 10 seconds in a recording where only that person talks. A later recap replaces it with the average of their voice, which names many more lines.
 
 
 | In the transcript | Meaning |

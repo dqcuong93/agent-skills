@@ -27,6 +27,7 @@ MODEL_ID = "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k"
 MAX_SAMPLES = 5
 MIN_SECONDS = 1.0
 GROUP_LINE, GROUP_TOTAL = 3.0, 60.0  # seconds a line, and a group, needs to count as a voice of its own
+OWN_VOICE = 0.60  # a group's average this like a person's sample is that person; see docs/acceptance.md
 SAME_VOICE = 0.70  # averages of two groups this alike are taken as one person; see docs/acceptance.md
 
 Vector = list[float]
@@ -42,6 +43,18 @@ def match(vector: Vector, people: dict[str, list[Vector]], min_sim: float = 0.40
     if not scores or scores[0][0] < min_sim or (len(scores) > 1 and scores[0][0] - scores[1][0] < margin):
         return None
     return scores[0][1]
+
+
+def settle(averages: list[Vector], people: dict[str, list[Vector]]) -> dict[str, list[Vector]]:
+    """The samples to label one recording with, given the average of each voice in it.
+
+    A voice that is clearly someone replaces their samples. The rest go under the empty name, so
+    their lines match that and come out unnamed instead of going to whoever is nearest.
+    """
+    heard: dict[str, list[Vector]] = {}
+    for average in averages:
+        heard.setdefault(match(average, people, OWN_VOICE) or "", []).append(average)
+    return {**people, **heard}
 
 
 def label(lines: list[Line], vectors: list[Vector | None], people: dict[str, list[Vector]]) -> list[Line]:
@@ -135,7 +148,10 @@ class Store:
     def agreed(self, name: str) -> str | None:
         return self._people.get(person(name), {}).get("agreed")
 
-    def add(self, name: str, vector: Vector, agreed: str, source: str) -> None:
+    def has_average(self, name: str) -> bool:
+        return any(sample.get("average") for sample in self._people.get(person(name), {"samples": []})["samples"])
+
+    def _agreeing(self, name: str, agreed: str) -> dict:
         if not agreed:
             raise ValueError(f"no stored agreement from {name}")
         date.fromisoformat(agreed)  # raises ValueError on anything that is not a date
@@ -143,7 +159,18 @@ class Store:
             raise ValueError(f"{self.path} was made with another voice model; its samples cannot be mixed")
         entry = self._people.setdefault(person(name), {"samples": []})
         entry["agreed"] = agreed
+        return entry
+
+    def add(self, name: str, vector: Vector, agreed: str, source: str) -> None:
+        entry = self._agreeing(name, agreed)
         entry["samples"] = [*entry["samples"], {"vector": list(vector), "source": source}][-MAX_SAMPLES:]
+
+    def add_averages(self, name: str, vectors: list[Vector], agreed: str, source: str) -> None:
+        """Averages of a whole voice: they replace single lines and earlier averages of the same recording."""
+        entry = self._agreeing(name, agreed)
+        older = [sample for sample in entry["samples"] if sample.get("average") and sample["source"] != source]
+        new = [{"vector": list(vector), "source": source, "average": True} for vector in vectors]
+        entry["samples"] = [*older, *new][-MAX_SAMPLES:]
 
     def remove(self, name: str) -> int:
         return len(self._people.pop(person(name), {"samples": []})["samples"])

@@ -29,7 +29,7 @@ Scripts are in `${CLAUDE_PLUGIN_ROOT}/scripts/`. STORE is `voices.json` in the c
 1. Find the recording and a stretch of 5 to 10 seconds where only that person talks. If the user gave no time, read the transcript beside the recording, offer up to three candidate lines with their quotes, and let the user pick after listening.
 2. If `voices.py list` shows no samples for this person, ask whether they agreed to have a voice sample kept, and say what that means: numbers computed from the voice, not audio, kept in `voices.json` next to the recordings, so they go wherever that folder is synced. **End the turn.** The user saying the person agreed is enough. Without agreement, offer to use the sample for this recording only: `pipeline.py relabel AUDIO --voices STORE --once NAME START END`. When it says nothing is cached, run `pipeline.py run AUDIO --voices STORE --language LANGUAGE` first (`LANGUAGE` from the config), and `pipeline.py finish AUDIO` after the relabel.
 3. `runtime.py status`; if something is missing, `/meeting:recap` installs it. Then `pipeline.py add-voice AUDIO NAME START END --voices STORE --agreed YYYY-MM-DD`, with the date they agreed (today if just now, the listed date for later samples).
-4. Suggest a second sample from another meeting when there is only one: rooms and microphones differ.
+4. Say that a stretch is a start: the next `/meeting:recap` where this person speaks for a minute or more can replace it with the average of their voice, which names far more lines.
 
 ## remove
 

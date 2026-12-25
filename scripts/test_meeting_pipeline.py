@@ -157,7 +157,21 @@ class VoiceTest(PipelineCase):
         self.assertNotIn("THIS RECORDING ONLY", out)
         self.assertEqual(voices.Store.load(self.store).people(), {"Lan": [B]})
         self.assertEqual(self.marks(), ["?", "~Lan", "~Lan"])
-        self.assertIn("ERROR no sample of Lan", self.call("keep", "Lan"))
+        self.assertIn("ERROR no sample of Mai", self.call("keep", "Mai", "--agreed", "2027-01-04"))
+
+    def test_someone_stored_as_one_line_is_offered_and_kept_as_the_average_of_their_voice(self):
+        path = self.cached()
+        cache = json.loads(path.read_text())
+        cache["vectors"][1:] = [[0.6, 0.8], [0.0, 1.0]]
+        path.write_text(json.dumps(cache))
+        self.know("Lan", B)
+        average = voices.mean([[0.6, 0.8], [0.0, 1.0]])
+        self.assertIn("BETTER SAMPLE Lan\n", self.call("relabel"))
+        self.assertNotIn("BETTER SAMPLE", self.call("keep", "Lan"))
+        self.assertEqual(voices.Store.load(self.store).people(), {"Lan": [average]})
+        self.assertEqual(self.marks(), ["?", "~Lan", "~Lan"])
+        self.call("confirm", "02:20", "Lan")
+        self.assertEqual(voices.Store.load(self.store).people(), {"Lan": [average]})
 
     def test_the_text_for_reading_is_shorter_and_goes_away(self):
         self.cached()

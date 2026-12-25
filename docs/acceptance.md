@@ -374,7 +374,65 @@ The eval ran once more per skill after these changes (Claude Sonnet) with the sa
 
 The 0.70 limit was chosen on these two recordings. 0.66 is close to it: two people could be put together, or one person listed twice, in another room.
 
-Not verified: whether the names and voices are right by ear; the first transcription with the trimmed lost lines (they were trimmed afterwards on saved lines); naming and keeping a voice in a real recap; a laptop run after recordings are cut into pieces; `/meeting:voices` in a headless run; the recap steps that draft the config, name unknown voices, save the note and propose people notes.
+### Voice samples and thresholds, 2026-12-25
+
+Both recordings again, at `25cb74d`. A is the 68-minute one, B the 122-minute one. "Right" and "wrong" compare a line's name with its voice group, not with a listener. The owner named two of the five voices in A by ear, from one line each.
+
+Known people are stored as one line each; a voice named with `name-voice` is stored as the average of its group. Threshold 0.40, margin 0.10:
+
+| Samples used | A: named, of 732 | A: right / wrong / no name, of 460 | B: named, of 1583 | B: right / wrong / no name, of 846 |
+|---|---|---|---|---|
+| Three people, one line each | 408 | 298 / 11 / 151 | 615 | 479 / 4 / 363 |
+| Same, plus two newly kept voices (average and one line each) | 443 | 316 / 4 / 140 | **447** | 327 / 8 / 511 |
+| Five people, group average from A only | **629** | 445 / 0 / 15 | **1152** | 768 / 1 / 77 |
+| Five people, average of half of each group, scored on the other half (229 lines) | 632 | 222 / 0 / 7 | | |
+
+- Keeping two more voices made the next meeting worse: a new person takes the margin away from people stored as one weak line. One person's stored line is only 0.72 like the average of their own group, and a different person's average is 0.54 like it.
+- The averages from A carry over to B, so the sample matters more than the thresholds.
+
+Margin, at threshold 0.40, right / wrong / no name:
+
+| Margin | A, samples as stored now | A, averages | B, averages from A |
+|---|---|---|---|
+| 0.10 | 316 / 4 / 140 | 445 / 0 / 15 | 768 / 1 / 77 |
+| 0.07 | 341 / 10 / 109 | 450 / 2 / 8 | 792 / 3 / 51 |
+| 0.05 | 351 / 21 / 88 | 452 / 4 / 4 | 801 / 6 / 39 |
+| 0.03 | 370 / 33 / 57 | 452 / 4 / 4 | 805 / 9 / 32 |
+
+With averages, threshold 0.50 and margin 0.05 names fewer lines in B (962) for 3 wrong. Nothing here supports changing 0.40 and 0.10.
+
+Seen while naming voices in a real recap of A:
+
+- After the first of two unknown voices was named, 23 of the 47 lines of the second took that name, including all three lines offered for listening. Naming the second one cleared the three.
+- About 100 lines of known people lost their name at the first naming, while the total only went from 409 to 412. The totals hide this.
+- One view in the recap, already shown, belonged to a voice named afterwards and had been given to someone else.
+- `run` on a recording with a finished transcript took 46 s, voices only. Vectors for B took 80 s.
+- `meeting_config.py next` run from inside the notes folder answers `ERROR folder-not-found` with the notes folder twice in the path.
+
+To do, by expected gain:
+
+- [x] Store a known person as the average of their voice group once the group is clearly theirs, replacing single lines, also for people already in the store. Results below.
+- [ ] Offer all unknown voices before trusting any new name, and check every name in the recap against the refreshed transcript after naming.
+- [ ] Say which recording the listening times belong to. With two recordings on one day the owner had to ask.
+- [ ] Ask about agreement once for the whole group, and not again for people of the same meetings.
+- [ ] Find the vault from any folder inside it.
+
+Limits: one team, two meetings on one day. In B two of the groups cover 846 of 1583 lines, both of people heard in A.
+
+After the change (`voices.settle`: a voice whose average is 0.60 or more like a person's sample, and 0.10 clear of the next, is that person; the other voices compete without a name):
+
+| Store | A: named, of 732 | A: right / wrong / no name, of 460 | B: named, of 1583 | B: right / wrong / no name, of 846 |
+|---|---|---|---|---|
+| Five people as kept before the change | 627 | not scored | 839 | 546 / 0 / 300 |
+| Five people, averages from A | 627 | not scored | 1188 | 761 / 0 / 85 |
+
+A was a real run of the pipeline, words unchanged. B was labelled from its saved text and new vectors, nothing written.
+
+With each person taken out in turn (five in A, two in B), none of that person's grouped lines got someone else's name. Without the unnamed voices competing it was 6 to 29 lines in A and 48 and 78 in B. The price is fewer names: B went from 1354 to 1188.
+
+A stored single line can be too unlike the average to claim the voice: in B one known person scored 0.53, so their voice is reported as unknown until it is named. Lowering 0.60 is not safe: two different people's averages reach 0.57. The skill text that keeps `BETTER SAMPLE` names has not been run headless.
+
+Not verified: whether the names and voices are right by ear; the first transcription with the trimmed lost lines (they were trimmed afterwards on saved lines); a laptop run after recordings are cut into pieces; `/meeting:voices` in a headless run; the recap steps that draft the config and propose people notes.
 
 ## Still open
 
