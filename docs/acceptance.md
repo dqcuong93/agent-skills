@@ -430,7 +430,9 @@ A was a real run of the pipeline, words unchanged. B was labelled from its saved
 
 With each person taken out in turn (five in A, two in B), none of that person's grouped lines got someone else's name. Without the unnamed voices competing it was 6 to 29 lines in A and 48 and 78 in B. The price is fewer names: B went from 1354 to 1188.
 
-A stored single line can be too unlike the average to claim the voice: in B one known person scored 0.53, so their voice is reported as unknown until it is named. Lowering 0.60 is not safe: two different people's averages reach 0.57. The skill text that keeps `BETTER SAMPLE` names has not been run headless.
+A stored single line can be too unlike the average to claim the voice: in B one known person scored 0.53, so their voice is reported as unknown until it is named. Lowering 0.60 is not safe: two different people's averages reach 0.57.
+
+The step that keeps `BETTER SAMPLE` names ran headless in three two-turn runs (Claude Sonnet, invented vectors): each replaced the stored line with the average, kept the agreement date, and stopped at the question about saving with no changed vault file. The third run, and one more run of the eval per skill with the same results as before, came after the review fixes: lost seconds kept in the text for reading, names taken out of the transcript, transcripts in another format refused, and people who agreed before not asked again.
 
 Not verified: whether the names and voices are right by ear; the first transcription with the trimmed lost lines (they were trimmed afterwards on saved lines); a laptop run after recordings are cut into pieces; `/meeting:voices` in a headless run; the recap steps that draft the config and propose people notes.
 

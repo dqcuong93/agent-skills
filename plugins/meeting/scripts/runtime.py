@@ -90,6 +90,9 @@ def fetch(url: str, target: Path, sha256: str | None = None) -> None:
     try:
         with urllib.request.urlopen(url, timeout=60) as response, part.open("wb") as file:
             shutil.copyfileobj(response, file, 1 << 20)
+            promised = response.headers.get("Content-Length")
+        if promised and part.stat().st_size != int(promised):
+            raise InstallError(f"{target.name}: the download was cut off")
         if sha256:
             _check(part, sha256)
         part.replace(target)

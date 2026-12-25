@@ -61,6 +61,14 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(runtime.status()["voice"], "missing")
         self.assertEqual([p.name for p in self.home.rglob("*voice*")], [])
 
+    def test_a_download_cut_off_leaves_no_file(self):
+        response = mock.MagicMock(headers={"Content-Length": "1000"}, read=mock.Mock(side_effect=[b"8 bytes.", b""]))
+        response.__enter__.return_value = response
+        with (mock.patch.object(runtime.urllib.request, "urlopen", return_value=response),
+              self.assertRaisesRegex(runtime.InstallError, "cut off")):
+            runtime.fetch("https://example.com/config.json", self.home / "config.json")
+        self.assertEqual(list(self.home.iterdir()), [])
+
     def test_an_existing_whisper_folder_is_linked(self):
         self.patch(WHISPER_URL="file:///nowhere/")
         runtime.install(whisper_from=self.existing)

@@ -138,6 +138,13 @@ class NextRecordingTest(ConfigCase):
         (self.root / "Meetings/a.md").write_text("Recording: Weekly 12.m4a", encoding="utf-8")
         self.assertEqual(mc.next_recording(self.load()), short)
 
+    def test_a_name_that_ends_in_another_name_does_not_cover_it(self):
+        self.note()
+        plain = self.audio("Recording.m4a", 10)
+        self.audio("Zoom Recording.m4a", 0)
+        (self.root / "Meetings/a.md").write_text("Recording: Zoom Recording.m4a", encoding="utf-8")
+        self.assertEqual(mc.next_recording(self.load()), plain)
+
     def test_the_word_before_the_file_name_does_not_count_as_the_name(self):
         self.note()
         plain = self.audio("Recording.m4a", 10)

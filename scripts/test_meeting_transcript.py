@@ -38,6 +38,10 @@ class FileFormatTest(unittest.TestCase):
         line, = tr.read("# Title\n\n[01:02] ví dụ: làm trước")
         self.assertEqual((line.start, line.name, line.text), (62, "", "ví dụ: làm trước"))
 
+    def test_lost_seconds_are_kept_when_shortened(self):
+        text = "[00:00] ?: một\n[00:10] (lost: 12 s)\n[01:30] ?: hai\n[01:40] (lost: 30 s)\n"
+        self.assertEqual(tr.compact(tr.read(text)), text)
+
     def test_an_empty_transcript_says_so(self):
         self.assertEqual(tr.write([]), "(no speech found)\n")
         self.assertEqual(tr.read("(no speech found)\n"), [])
@@ -56,6 +60,12 @@ class RefreshEditedTest(unittest.TestCase):
         text = "[00:01] @Lan: một\n[00:05] @Lan: hai\n[00:09] ~Hoa: ba\n"
         tr.adopt_names(text, lines)
         self.assertEqual(tr.refresh(text, lines), "[00:01] @Lan: một\n[00:05] @Lan: hai\n[00:09] ~Tú: ba\n")
+
+    def test_a_name_the_owner_took_out_is_gone(self):
+        lines = [Line(1, 5, "một", "Lan"), Line(5, 9, "hai", "Lan")]
+        text = "[00:01] ?: một\n[00:05] @Lan: hai\n"
+        tr.adopt_names(text, lines)
+        self.assertEqual(tr.refresh(text, lines), text)
 
     def test_a_line_the_owner_deleted_or_added_does_not_shift_names(self):
         lines = [Line(1, 5, "một", "Mai", True), Line(5, 9, "hai", "Lan", True), Line(9, 12, "ba", "Tú", True)]

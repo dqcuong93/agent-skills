@@ -183,8 +183,11 @@ def run(audio: Path, language: str) -> dict:
     samples = decode(audio)
     if not cache:
         if written.is_file():
-            lines = tr.read(written.read_text(encoding="utf-8"))
-            if lines:
+            text = written.read_text(encoding="utf-8")
+            lines = tr.read(text)
+            if not lines and tr.NO_SPEECH not in text:
+                raise PipelineError(f"no line of {written.name} starts with [mm:ss]; move it away and run again")
+            if lines and not lines[-1].lost:
                 lines[-1].end = max(lines[-1].start, len(samples) / RATE)
             invented = tr.find_lost(lines, [], tr.load_phrases(language))
             if invented:
@@ -240,10 +243,11 @@ def finish_labels(audio: Path, cache: dict, store: voices.Store) -> None:
     print(f"READ {reading_path(audio)}")
     for number, found in enumerate(cache["groups"], 1):
         report_voice(number, [lines[i] for i in found])
-    if better := [name for name in sorted(store.people())
-                  if name not in cache["once"] and not store.has_average(name) and people[name] != before[name]]:
+    stored = store.people()
+    if better := [name for name in sorted(stored) if name in cache["once"]
+                  or not store.has_average(name) and people[name] != before[name]]:
         print(f"BETTER SAMPLE {', '.join(better)}")
-    if unsaved := sorted(cache["once"]):
+    if unsaved := sorted(cache["once"].keys() - stored.keys()):
         print(f"THIS RECORDING ONLY {', '.join(unsaved)}")
     lost, named = sum(line.lost for line in lines), sum(bool(line.name) for line in lines)
     print(f"DONE lines={len(lines)} lost={lost} named={named} unknown={len(lines) - lost - named}")
@@ -340,6 +344,8 @@ def execute(args: argparse.Namespace) -> None:
     if store.model_mismatch:
         print("WARNING stored voices were made with another voice model and are not used")
     if args.command == "add-voice":
+        if store.has_average(args.name):  # a short stretch beside an average only blurs it
+            raise PipelineError(f"{args.name} already has a better sample, the average of a whole meeting; nothing stored")
         vector = Listener(decode(args.audio)).picked(args.start, args.end)
         store = voices.Store.load(args.voices)  # again: someone may have been removed while this was decoding
         store.add(args.name, vector, args.agreed, f"{args.audio.name} {args.start}")
@@ -347,6 +353,8 @@ def execute(args: argparse.Namespace) -> None:
         print(f"stored a sample of {args.name}")
         return
     cache = run(args.audio, args.language) if args.command == "run" else load_cache(args.audio)
+    if args.command == "run":
+        store = voices.Store.load(args.voices)  # again: that can take an hour
     if not cache or "vectors" not in cache:
         raise PipelineError("nothing cached for this recording; use `run` first")
     if "groups" not in cache:
@@ -379,6 +387,7 @@ def main() -> int:
             return 2
         os.execv(runtime.python(), [str(runtime.python()), *sys.argv])
     HOME.mkdir(parents=True, exist_ok=True)
+    HOME.chmod(0o700)  # the cache holds what everyone said
     with (HOME / "lock").open("w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

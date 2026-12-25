@@ -14,7 +14,7 @@ from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 NO_SPEECH = "(no speech found)"
-LINE = re.compile(r"\[(\d+):(\d\d)\] (?:\(lost: \d+ s\)|(?:([~@])([^:]+): |\?: )?(.*))$")
+LINE = re.compile(r"\[(\d+):(\d\d)\] (?:\(lost: (\d+) s\)|(?:([~@])([^:]+): |\?: )?(.*))$")
 
 REPEATS, REPEAT_WORDS = 3, 6  # a sentence this long, said this often, is invented
 SPARSE_WORDS, SPARSE_SPEECH = 20, 25.0  # this few words over this many seconds of speech
@@ -46,15 +46,16 @@ def load_phrases(language: str) -> re.Pattern[str]:
 
 
 def read(text: str) -> list[Line]:
-    """Lines end where the next one starts; the last one gets no length."""
+    """Lines end where the next one starts, lost ones after their own seconds; the last one gets no length."""
     lines = []
     for raw in text.splitlines():
         if match := LINE.match(raw):
-            minutes, seconds, mark, name, words = match.groups()
+            minutes, seconds, lost, mark, name, words = match.groups()
             start = int(minutes) * 60 + int(seconds)
-            lines.append(Line(start, start, words or "", name or "", mark == "~", words is None))
+            lines.append(Line(start, start + int(lost or 0), words or "", name or "", mark == "~", bool(lost)))
     for line, following in zip(lines, lines[1:], strict=False):
-        line.end = following.start
+        if not line.lost:
+            line.end = following.start
     return lines
 
 
@@ -110,10 +111,14 @@ def refresh(text: str, lines: list[Line]) -> str:
 
 
 def adopt_names(text: str, lines: list[Line]) -> None:
-    """Take over the `@Name`s the owner typed into the file, so that `refresh` keeps them."""
+    """Take over the `@Name`s the owner typed into the file or took out of it, so that `refresh` keeps that."""
     for _, own, line in _paired(text, lines):
-        if own and line and own.name and not own.guessed:
+        if not own or not line or own.lost:
+            continue
+        if own.name and not own.guessed:
             line.name, line.guessed = own.name, False
+        elif line.name and not line.guessed:
+            line.name = ""
 
 
 def _words(text: str) -> list[str]:

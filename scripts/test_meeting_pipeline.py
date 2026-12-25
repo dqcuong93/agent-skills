@@ -173,6 +173,15 @@ class VoiceTest(PipelineCase):
         self.call("confirm", "02:20", "Lan")
         self.assertEqual(voices.Store.load(self.store).people(), {"Lan": [average]})
 
+    def test_naming_someone_who_agreed_does_not_ask_for_agreement_again(self):
+        self.cached()
+        self.know("Lan", A)
+        out = self.call("name-voice", 1, "Lan")
+        self.assertIn("BETTER SAMPLE Lan\n", out)
+        self.assertNotIn("THIS RECORDING ONLY", out)
+        self.assertNotIn("BETTER SAMPLE", self.call("keep", "Lan"))
+        self.assertEqual(voices.Store.load(self.store).agreed("Lan"), "2027-01-04")
+
     def test_the_text_for_reading_is_shorter_and_goes_away(self):
         self.cached()
         path = Path(self.call("relabel").split("READ ")[1].splitlines()[0])
@@ -209,6 +218,17 @@ class AddVoiceTest(PipelineCase):
         self.assertEqual(voices.Store.load(self.store).people(), {"Lan": [B]})
 
 
+    def test_a_stretch_is_refused_beside_an_average(self):
+        store = voices.Store.load(self.store)
+        store.add_averages("Lan", [A], agreed="2027-01-04", source="1.m4a")
+        store.save()
+        args = argparse.Namespace(command="add-voice", audio=self.audio, voices=self.store, name="Lan",
+                                  start="0", end="5", agreed="2027-01-04")
+        with self.assertRaisesRegex(pipeline.PipelineError, "already has a better sample"):
+            pipeline.execute(args)
+        self.assertEqual(voices.Store.load(self.store).people(), {"Lan": [A]})
+
+
 class RunTest(PipelineCase):
     def test_no_runtime(self):
         out = self.cli("run", self.audio, "--voices", self.store)
@@ -224,6 +244,33 @@ class RunTest(PipelineCase):
     def test_a_missing_recording(self):
         self.assertIn("ERROR no such recording", self.cli("run", self.root / "x.m4a", "--voices", self.store).stdout)
 
+    def test_a_transcript_in_another_format_is_not_a_silent_meeting(self):
+        self.text.write_text("00:10 xin chào\n", encoding="utf-8")
+        with (mock.patch.object(pipeline, "load_cache", return_value=None),
+              mock.patch.object(pipeline, "decode", return_value=[]),
+              self.assertRaisesRegex(pipeline.PipelineError, "move it away")):
+            pipeline.run(self.audio, "vi")
+
+    def test_someone_removed_during_the_run_is_not_named(self):
+        path = self.cached()
+        self.know("Mai", A)
+
+        def run(audio, language):
+            store = voices.Store.load(self.store)
+            store.remove("Mai")
+            store.save()
+            return pipeline.load_cache(audio)
+
+        args = argparse.Namespace(command="run", audio=self.audio, voices=self.store, language="vi")
+        with (mock.patch.object(pipeline, "cache_path", lambda audio, home=None: path),
+              mock.patch.object(pipeline, "run", run), mock.patch("builtins.print")):
+            pipeline.execute(args)
+        self.assertEqual(self.names(), ["?", "?", "?"])
+
+    def test_the_cache_folder_is_private(self):
+        self.cached()
+        self.cli("relabel", self.audio, "--voices", self.store)
+        self.assertEqual(self.home.stat().st_mode & 0o777, 0o700)
 
     def test_a_transcript_moved_away_is_made_again(self):
         path = self.cached()

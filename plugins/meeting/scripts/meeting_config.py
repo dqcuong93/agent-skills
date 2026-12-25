@@ -128,11 +128,13 @@ def next_recording(cfg: Config) -> Path | None:
     notes = "\n".join(path.read_text(encoding="utf-8", errors="replace") for path in cfg.notes.rglob("*.md"))
     notes = unicodedata.normalize("NFC", notes)
     audio = [path for path in cfg.recordings.iterdir() if path.suffix.lower() in AUDIO]
-    for path in sorted(audio, key=lambda path: path.stat().st_mtime, reverse=True):
+    new = []
+    for path in sorted(audio, key=lambda path: len(path.name), reverse=True):  # "Zoom Weekly.m4a" before "Weekly.m4a"
         name = re.escape(unicodedata.normalize("NFC", path.name))
-        if not re.search(rf"(?<!\w){name}(?!\w)", notes):
-            return path
-    return None
+        notes, mentions = re.subn(rf"(?<!\w){name}(?!\w)", "", notes)
+        if not mentions:
+            new.append(path)
+    return max(new, key=lambda path: path.stat().st_mtime, default=None)
 
 
 def main() -> int:

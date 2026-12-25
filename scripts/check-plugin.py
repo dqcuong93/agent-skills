@@ -120,12 +120,12 @@ def main() -> int:
     if BANNED.is_file():
         words = [w.strip().lower() for w in BANNED.read_text().splitlines() if w.strip()]
         tracked = subprocess.run(
-            ["git", "ls-files", "-co", "--exclude-standard"],
+            ["git", "ls-files", "-z", "-co", "--exclude-standard"],
             cwd=ROOT, capture_output=True, text=True, check=True,
-        ).stdout.split()
+        ).stdout.split("\0")
         for rel in tracked:
             path = ROOT / rel
-            if path.suffix not in {".md", ".json", ".yml", ".py", ".excalidraw"} or not path.is_file():
+            if path.suffix not in {".md", ".json", ".yml", ".py", ".txt", ".excalidraw"} or not path.is_file():
                 continue
             low = path.read_text(errors="ignore").lower()
             for word in words:

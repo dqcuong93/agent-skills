@@ -30,8 +30,8 @@ Transcription runs in the background on the CPU. A two-hour meeting took about 2
 
 Without samples every line is `?`. There are two ways to name people:
 
-- **During a recap.** The plugin puts lines of the same unknown voice together and offers the ones that spoke most, with times to listen at. You name each voice once. The name holds for this recording only; before saving, the recap asks whether to keep the voice for later meetings.
-- **`/meeting:voices add <name>`**: 5 to 10 seconds in a recording where only that person talks. A later recap replaces it with the average of their voice, which names many more lines.
+- **During a recap.** The plugin puts lines of the same unknown voice together and offers the ones that spoke most, with times to listen at. You name each voice once. The name holds for this recording only; before saving, the recap asks whether to keep the voice for later meetings. Someone who agreed before is not asked again: their stored sample is updated.
+- **`/meeting:voices add <name>`**: 5 to 10 seconds in a recording where only that person talks. A later recap replaces it with the average of their voice, which names many more lines; after that, `add` stores nothing for them.
 
 
 | In the transcript | Meaning |
@@ -41,7 +41,7 @@ Without samples every line is `?`. There are two ways to name people:
 | `?:` | nobody known, or not clear enough |
 | `(lost: 30 s)` | someone spoke, no text could be recovered |
 
-You can also type `@Name:` into the transcript yourself; it is kept. Short lines often stay `?`, and so do some longer ones. No name is better than a wrong one. A `~` name can still be wrong, mostly for someone who has no sample yet.
+You can also type `@Name:` into the transcript yourself; it is kept. Change it back to `?:` to take a wrong name out; the line can still get a `~` guess. Short lines often stay `?`, and so do some longer ones. No name is better than a wrong one. A `~` name can still be wrong, mostly for someone who has no sample yet.
 
 ## Privacy
 
@@ -57,6 +57,7 @@ You can also type `@Name:` into the transcript yourself; it is kept. Short lines
 |---|---|
 | Invented sentences ("subscribe to our channel") in a transcript made by another tool | Move that transcript away and run `/meeting:recap` again. The plugin finds and re-listens to such passages in its own transcripts |
 | A word it always mishears | Add it to the glossary in the config note |
+| `ERROR no line of … starts with [mm:ss]` | A transcript made by another tool in another format. Move it away and run again |
 | `ERROR unreadable audio` | The file is still syncing, or cut off. Open it once in a player |
 | `BUSY` | Another transcription is running |
 | The run was interrupted | Run the same command again. Finished transcription is not repeated |
