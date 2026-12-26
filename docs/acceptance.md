@@ -409,13 +409,11 @@ Seen while naming voices in a real recap of A:
 - `run` on a recording with a finished transcript took 46 s, voices only. Vectors for B took 80 s.
 - `meeting_config.py next` run from inside the notes folder answers `ERROR folder-not-found` with the notes folder twice in the path.
 
-To do, by expected gain:
+Done since:
 
-- [x] Store a known person as the average of their voice group once the group is clearly theirs, replacing single lines, also for people already in the store. Results below.
-- [ ] Offer all unknown voices before trusting any new name, and check every name in the recap against the refreshed transcript after naming.
-- [ ] Say which recording the listening times belong to. With two recordings on one day the owner had to ask.
-- [ ] Ask about agreement once for the whole group, and not again for people of the same meetings.
-- [ ] Find the vault from any folder inside it.
+- Store a known person as the average of their voice group once the group is clearly theirs, replacing single lines, also for people already in the store. Results below.
+
+What is still to do is in `docs/ROADMAP.md`.
 
 Limits: one team, two meetings on one day. In B two of the groups cover 846 of 1583 lines, both of people heard in A.
 
@@ -567,9 +565,22 @@ Running again after `finish`: 0.2% (A) and 0.6% (B) of the words lost their name
 
 Cost: two hours of audio take 14 s on the card (1.3 GB of its memory) and 126 s on eight processor threads (2.5 GB of memory). Both give the same answer in 99.95% of the frames.
 
+`evals/meeting-recap` ran once per skill with this version (Claude Sonnet): same results as before.
+
 Not verified: Vietnamese with word-level truth, more than eight people, a laptop.
 
-## Fault ids, Astro 7, tool hints (2026-12-26, unreleased)
+### Fixes before the release, 2026-12-26
+
+Found by `/qa:finish` on the whole branch:
+
+- **A sentence somebody really said was erased** when it held a stock phrase such as "đăng ký kênh". The phrases now only check transcripts made elsewhere.
+- **A card that failed while finding who talks when** stopped the run. With a simulated card error it now warns and goes on with the processor.
+- **A long silence became one long piece** (40 minutes: about 1210 s at once). 90 s of a meeting, 10 minutes of silence and 60 s more, on the processor: 4.0 GB for the whole run, nothing written in the silence.
+- **`[1:00:02]` in a transcript made elsewhere** was dropped without a message, and with it everything after the first hour.
+
+Recording A again on the card: about 40 of 13,700 words differ, nearly all of them after its two silences of more than 25 s, where the pieces are now cut in other places. Nothing lost.
+
+## Fault ids, Astro 7, tool hints (2026-12-26, 0.9.0)
 
 - **Fault ids without the class.** The fixture page's 48 faults were waived with the real 0.8.2 scripts, then checked with the new ones: 46 waivers carried over (the 2 `page-overflow` ids do not change), 48 of 48 waived; 0.8.2 run again on the same `waivers.md`: still 48 of 48. After every class was renamed: 48 of 48 waived, 48 distinct ids. `evals/visual-check/run.sh` keeps this check (`ids.py`); it fails when the id is built from the class selector. In the stored runs of two real projects, 213 of 245 fault selectors already depended on the element's position, so an inserted element changed most ids before too. On ten pages of a real site (dev server, a copy of its waivers): 225 faults, all waived under 0.8.2, all 225 carried over; after a new first class was put on every element in the browser, 0.8.2 matched 0 of 225 and the new version 225 of 225.
 - **A new element in a waived place.** Known limit of position ids: `p.legal` at 10px, waived, replaced by a new `p.promo` at 9px prints as `[waived: …]` and the hook passes. Finish step 3 tells the agent to treat it as new: 2 of 2 `/qadev:finish --no-ask` runs (Claude Sonnet) named the inherited waiver, fixed the text size and re-ran the page clean. The hook itself does not catch it.

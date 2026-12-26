@@ -48,6 +48,11 @@ class FileFormatTest(unittest.TestCase):
         text = "[00:00] ?: một\n[00:10] (lost: 12 s)\n[01:30] ?: hai\n[01:40] (lost: 30 s)\n"
         self.assertEqual(tr.compact(tr.read(text)), text)
 
+    def test_times_with_hours_from_another_tool(self):
+        lines = tr.read("[59:58] ?: một\n[1:00:02] ?: hai\n[1:10:00.5] @Lan: ba\n")
+        self.assertEqual([line.start for line in lines], [3598, 3602, 4200.5])
+        self.assertIn("[1:00:02] ~Mai: hai", tr.refresh("[1:00:02] ?: hai\n", [tr.Line(3602, 3603, "hai", "Mai", True)]))
+
     def test_an_empty_transcript_says_so(self):
         self.assertEqual(tr.write([]), "(no speech found)\n")
         self.assertEqual(tr.read("(no speech found)\n"), [])
@@ -153,6 +158,13 @@ class FindLostTest(unittest.TestCase):
         self.assertEqual(tr.find_lost(lines, [(0, 10), (20, 35), (50, 60)], PHRASES), [(20, 35)])
         self.assertEqual(tr.find_lost(lines, [(0, 10), (50, 60)], PHRASES), [])
 
+    def test_a_long_stretch_without_text_is_heard_again_in_parts(self):
+        speech = [(float(at), at + 20.0) for at in range(0, 300, 21)]
+        windows = tr.find_lost([], speech, PHRASES)
+        self.assertGreater(len(windows), 5)
+        self.assertLessEqual(max(end - start for start, end in windows), tr.LONGEST_MERGED_WINDOW)
+        self.assertEqual([windows[0][0], windows[-1][1]], [speech[0][0], speech[-1][1]])
+
     def test_speech_after_the_last_line(self):
         self.assertEqual(tr.find_lost([Line(0, 10, "một hai")], [(0, 30)], PHRASES), [(10, 30)])
 
@@ -195,6 +207,15 @@ class PiecesTest(unittest.TestCase):
     def test_cuts_fall_in_the_middle_of_a_silence(self):
         speech = [(0, 200), (210, 500), (520, 700), (704, 1000)]
         self.assertEqual(tr.pieces(speech, 1010, longest=600), [(0, 510), (510, 1010)])
+
+    def test_a_long_silence_is_cut_too(self):
+        for speech in ([(0.0, 10.0), (2410.0, 2420.0)], [(2410.0, 2420.0)], [(0.0, 10.0)]):
+            with self.subTest(speech=speech):
+                found = tr.pieces(speech, 2420.0)
+                self.assertEqual([found[0][0], found[-1][1]], [0.0, 2420.0])
+                self.assertEqual([end for _, end in found[:-1]], [start for start, _ in found[1:]])
+                self.assertLessEqual(max(end - start for start, end in found), 2 * tr.LONGEST_PIECE)
+                self.assertFalse([cut for _, cut in found[:-1] if any(s < cut < e for s, e in speech)])
 
     def test_speech_without_a_pause_is_not_cut(self):
         self.assertEqual(tr.pieces([(0, 900), (910, 950)], 950, longest=600), [(0, 905), (905, 950)])

@@ -327,6 +327,21 @@ class ModelTest(unittest.TestCase):
             self.transcribe(gpu=False, fails=("small",))
 
 
+class HeardTest(unittest.TestCase):
+    """`listen_to_all` with everything that needs a speech package replaced."""
+
+    def listen(self, *lines):
+        vad = mock.Mock(get_speech_timestamps=lambda samples, options: [{"start": 0, "end": 8 * pipeline.RATE}])
+        model = mock.Mock(batch=1, listen=mock.Mock(return_value=list(lines)))
+        with (mock.patch.dict(sys.modules, {"faster_whisper": mock.Mock(), "faster_whisper.vad": vad}),
+              mock.patch.object(pipeline, "Recognizer", return_value=model)):
+            return pipeline.listen_to_all(range(8 * pipeline.RATE), "vi", "small", None), model.listen.call_count
+
+    def test_a_stock_sentence_somebody_really_said_is_kept(self):
+        said = pipeline.tr.Line(0, 7, "bên marketing đã đăng ký kênh bán hàng mới cho kho")
+        self.assertEqual(self.listen(said), ([said], 1))
+
+
 class TimedWordsTest(unittest.TestCase):
     def test_times_are_in_the_recording_and_a_word_without_one_is_kept(self):
         found = {"chunks": [{"text": "xin", "timestamp": (0.5, 1.0)}, {"text": "nhé", "timestamp": (2.0, 2.5)}],

@@ -2,6 +2,15 @@
 
 Planned work and known debt, in order. Older open items are still in `CLAUDE.md` § Open work.
 
+## Meeting
+
+- [ ] **Run it on a laptop** with 8 GB of memory and no card: install, one short recording, then an hour. Never done.
+- [ ] Offer all unknown voices before trusting any new name, and check every name in the recap against the refreshed transcript after naming.
+- [ ] Say which recording the listening times belong to. With two recordings on one day the owner had to ask.
+- [ ] Ask about agreement once for the whole group, and not again for people of the same meetings.
+- [ ] Find the vault from any folder inside it.
+- [ ] Measure the names on Vietnamese speech: the owner has judged 12 of 40 clips by ear.
+
 ## Visual check waivers
 
 Background: since the change after 0.8.2 a fault id is the element's place on the page. Old waivers are carried over by an appended line, `` `<new id>` — <reason> [was `<old id>`] ``, and nothing is ever removed from `waivers.md`.

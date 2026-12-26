@@ -119,6 +119,16 @@ def quiet() -> None:
     logging.disable_progress_bar()
 
 
+def card_first(on_card, on_processor, instead: str):
+    """Do it on the graphics card; when that fails, say so and do it on the processor."""
+    try:
+        return on_card()
+    except RuntimeError as error:  # out of memory is one too
+        print(f"WARNING the graphics card could not be used ({str(error).split('. ')[0]}); using {instead}", flush=True)
+    gc.collect()
+    return on_processor()
+
+
 class Recognizer:
     """The speech model: the large one on a graphics card, the small one on the processor."""
 
@@ -177,17 +187,20 @@ class Talking:
         card = torch.cuda.is_available() and torch.cuda.mem_get_info()[0] / 1e9 >= SPEAKERS_FREE
         folder = runtime.model_dir("speakers")
         prepare = AutoProcessor.from_pretrained(folder)
-        model = AutoModelForAudioFrameClassification.from_pretrained(folder).to("cuda" if card else "cpu").eval()
         hop, pieces = RATE // self.FRAMES, []
         for start in range(0, len(samples), self.PIECE * RATE):
             before = max(0, start - self.EDGE * RATE)
             end = min(len(samples), start + self.PIECE * RATE)
             features = prepare(samples[before:end + self.EDGE * RATE], sampling_rate=RATE).input_features
             pieces.append(features[:, (start - before) // hop:][:, :-(-(end - start) // hop)])
-        with torch.inference_mode():
-            answers = model(input_features=torch.cat(pieces, 1).to(model.device)).logits[0]
-            self.people = answers.float().sigmoid().cpu().numpy()  # a row per frame, a column per person
-        del model, answers
+
+        def ask(device: str):
+            model = AutoModelForAudioFrameClassification.from_pretrained(folder).to(device).eval()
+            with torch.inference_mode():
+                answers = model(input_features=torch.cat(pieces, 1).to(device)).logits[0]
+                return answers.float().sigmoid().cpu().numpy()  # a row per frame, a column per person
+
+        self.people = card_first(lambda: ask("cuda"), lambda: ask("cpu"), "the processor") if card else ask("cpu")
         torch.cuda.empty_cache()
 
     def between(self, start: float, end: float):
@@ -232,21 +245,19 @@ def timed_words(found: dict, span: tr.Span) -> list[tr.Word]:
 
 
 def transcribe(samples, language: str, talking: Talking) -> list[tr.Line]:
-    if runtime.gpu():
-        try:
-            print("using the large model on the graphics card", flush=True)
-            return listen_to_all(samples, language, "large", talking)
-        except RuntimeError as error:  # out of memory is one too
-            print(f"WARNING the graphics card could not be used ({str(error).split('. ')[0]}); "
-                  "using the small model on the processor", flush=True)
-            gc.collect()
-    return listen_to_all(samples, language, "small", talking)
+    def listen(name: str) -> list[tr.Line]:
+        return listen_to_all(samples, language, name, talking)
+
+    if not runtime.gpu():
+        return listen("small")
+    print("using the large model on the graphics card", flush=True)
+    return card_first(lambda: listen("large"), lambda: listen("small"), "the small model on the processor")
 
 
 def listen_to_all(samples, language: str, name: str, talking: Talking) -> list[tr.Line]:
     from faster_whisper.vad import VadOptions, get_speech_timestamps
 
-    phrases = tr.load_phrases(language)
+    phrases = tr.NO_PHRASES  # Whisper invents those; from this model they are what somebody said
     options = VadOptions(max_speech_duration_s=tr.LONGEST_PIECE, min_silence_duration_ms=300)
     speech = [(span["start"] / RATE, span["end"] / RATE) for span in get_speech_timestamps(samples, options)]
     if not speech:

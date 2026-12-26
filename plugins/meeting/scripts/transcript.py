@@ -2,7 +2,8 @@
 
 A line is `[mm:ss.t] ~Name: text` (matched by voice, a guess), `[mm:ss.t] @Name: text` (confirmed by
 the owner), `[mm:ss.t] ?: text` (unknown) or `[mm:ss.t] (lost: 30 s)`. The tenth is there because voices
-are compared again from these times; it may be missing. Standard library only.
+are compared again from these times; it may be missing. Transcripts made elsewhere may write `[h:mm:ss]`.
+Standard library only.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 NO_SPEECH = "(no speech found)"
-LINE = re.compile(r"\[(\d+):(\d\d(?:\.\d)?)\] (?:\(lost: (\d+) s\)|(?:([~@])([^:]+): |\?: )?(.*))$")
+LINE = re.compile(r"\[(?:(\d+):)?(\d+):(\d\d(?:\.\d)?)\] (?:\(lost: (\d+) s\)|(?:([~@])([^:]+): |\?: )?(.*))$")
 
 REPEATS, REPEAT_WORDS = 3, 6  # a sentence this long, said this often, is invented
 SPARSE_WORDS, SPARSE_SPEECH = 20, 25.0  # this few words over this many seconds of speech
@@ -92,11 +93,14 @@ def line_of(words: list[Word]) -> Line:
     return Line(words[0][0], max(end for _, end, _ in words), " ".join(text for _, _, text in words))
 
 
+NO_PHRASES = re.compile(r"(?!)")
+
+
 def load_phrases(language: str) -> re.Pattern[str]:
     """The stock sentences Whisper invents in this language; a language without a file has none."""
     path = DATA / f"stock-phrases.{language}.txt"
     phrases = path.read_text(encoding="utf-8").split("\n") if path.is_file() else []
-    return re.compile("|".join(filter(None, phrases)) or r"(?!)", re.I)
+    return re.compile("|".join(filter(None, phrases)), re.I) if any(phrases) else NO_PHRASES
 
 
 def read(text: str) -> list[Line]:
@@ -104,8 +108,8 @@ def read(text: str) -> list[Line]:
     lines = []
     for raw in text.splitlines():
         if match := LINE.match(raw):
-            minutes, seconds, lost, mark, name, words = match.groups()
-            start = int(minutes) * 60 + float(seconds)
+            hours, minutes, seconds, lost, mark, name, words = match.groups()
+            start = int(hours or 0) * 3600 + int(minutes) * 60 + float(seconds)
             lines.append(Line(start, start + int(lost or 0), words or "", name or "", mark == "~", bool(lost)))
     for line, following in zip(lines, lines[1:], strict=False):
         if not line.lost:
@@ -223,8 +227,16 @@ def _uncovered(lines: list[Line], speech: list[Span]) -> list[Span]:
 
 def pieces(speech: list[Span], total: float, longest: float = LONGEST_PIECE) -> list[Span]:
     """The recording cut in the middle of pauses, into what the speech model can hear at once."""
+    marks, last = [], 0.0  # a long silence gets places to cut it at too
+    for start, end in [*speech, (total, total)]:
+        while start - last > longest:
+            last += longest
+            marks.append((last, last))
+        marks.append((start, end))
+        last = end
+    marks.pop()
     out, start = [], 0.0
-    for (_, before), (after, end) in zip(speech, speech[1:], strict=False):
+    for (_, before), (after, end) in zip(marks, marks[1:], strict=False):
         if end - start > longest:
             cut = (before + after) / 2
             out.append((start, cut))
@@ -232,11 +244,22 @@ def pieces(speech: list[Span], total: float, longest: float = LONGEST_PIECE) -> 
     return [*out, (start, total)]
 
 
+def _short(window: Span, speech: list[Span]) -> list[Span]:
+    """The window in parts the speech model can hear at once."""
+    parts: list[Span] = []
+    for start, end in _speech_in(speech, *window):
+        if parts and end - parts[-1][0] <= LONGEST_MERGED_WINDOW:
+            parts[-1] = (parts[-1][0], end)
+        else:
+            parts.append((start, end))
+    return parts
+
+
 def find_lost(lines: list[Line], speech: list[Span], phrases: re.Pattern[str]) -> list[Span]:
     """Windows to transcribe again: invented text, too few words for the speech, speech with no text."""
     stuck = repeated(lines)
     windows = [(line.start, line.end) for line in lines if _invented(line, phrases, stuck) or _sparse(line, speech)]
-    windows += _uncovered(lines, speech)
+    windows += [part for window in _uncovered(lines, speech) for part in _short(window, speech)]
     merged: list[Span] = []
     for start, end in sorted(set(windows)):
         if merged and start <= merged[-1][1] and end - merged[-1][0] <= LONGEST_MERGED_WINDOW:

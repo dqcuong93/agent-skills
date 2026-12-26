@@ -17,6 +17,8 @@ claude plugin marketplace add dqcuong93/agent-skills
 claude plugin install meeting@dqcuong93
 ```
 
+If the marketplace is pinned to a tag, the tag must be `v0.9.0` or later.
+
 Run the commands from inside your notes vault. The first `/meeting:recap`:
 
 1. drafts a config note (folders, language, glossary) and writes it after you agree. It is an ordinary note, so it syncs with the vault;
@@ -29,7 +31,7 @@ Transcription runs in the background, one at a time. It checks for a graphics ca
 | Machine | Speech model | Time, on the PC it was measured on |
 |---|---|---|
 | NVIDIA card with 8 GB or more | [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) | two-hour meeting: 3 minutes (RTX 3060) |
-| Anything else | [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), on the processor | 68-minute meeting: 7 minutes (20 threads), about 4 GB of memory; a laptop is slower |
+| Anything else | [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), on the processor | 68-minute meeting: 7 minutes (20 threads), about 4 GB of memory; not tried on a laptop yet, expect it to be slower |
 
 When the card is busy or fails, it says so and uses the small model. Languages: Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese (`language` in the config note, as `vi`).
 
@@ -66,9 +68,9 @@ You can also type `@Name:` into the transcript yourself; it is kept. Change it b
 
 | You see | Do |
 |---|---|
-| Invented sentences ("subscribe to our channel") in a transcript made by another tool | Move that transcript away and run `/meeting:recap` again. The plugin finds and re-listens to such passages in its own transcripts |
+| Invented sentences ("subscribe to our channel") in a transcript made by another tool | The run warns about known ones. Move that transcript away and run `/meeting:recap` again |
 | A word it always mishears | Add it to the glossary in the config note |
-| `ERROR no line of … starts with [mm:ss]` | A transcript made by another tool in another format. Move it away and run again |
+| `ERROR no line of … starts with [mm:ss]` (`[h:mm:ss]` works too) | A transcript made by another tool in another format. Move it away and run again |
 | `ERROR unreadable audio` | The file is still syncing, or cut off. Open it once in a player |
 | `WARNING the graphics card could not be used` | The recording is still transcribed, by the small model. Close what is using the card (a game, another model) and it is used next time |
 | `BUSY` | Another transcription is running |
