@@ -89,8 +89,8 @@ class AtTurnsTest(unittest.TestCase):
     def test_a_short_remark_does_not_cut_the_line(self):
         self.assertEqual(self.cut(*[self.A] * 4, self.B, *[self.A] * 4), [9])
 
-    def test_a_part_too_short_for_a_voice_joins_its_shorter_neighbour(self):
-        self.assertEqual(self.cut(*[self.A] * 20, *[self.B] * 4, *[self.C] * 12, seconds=0.2), [20, 16])
+    def test_a_part_of_hardly_a_word_joins_its_shorter_neighbour(self):
+        self.assertEqual(self.cut(*[self.A] * 20, *[self.B] * 4, *[self.C] * 12, seconds=0.1), [20, 16])
 
     def test_both_talking_at_once_stays_with_the_one_who_began(self):
         self.assertEqual(self.cut(*[self.A] * 4, *[[0.9, 0.9, 0.0]] * 4), [8])

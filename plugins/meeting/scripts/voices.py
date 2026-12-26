@@ -14,6 +14,7 @@ import os
 import sys
 import tempfile
 import unicodedata
+from collections import Counter
 from dataclasses import replace
 from datetime import date
 from math import sqrt
@@ -28,6 +29,7 @@ MAX_SAMPLES = 5
 MIN_SECONDS = 1.0
 GROUP_LINE, GROUP_TOTAL = 3.0, 60.0  # seconds a line, and a group, needs to count as a voice of its own
 OWN_VOICE = 0.60  # a group's average this like a person's sample is that person; see docs/acceptance.md
+SAME_SPEAKER = 0.70  # share of a speaker's words one name needs before the rest get it
 SAME_VOICE = 0.70  # averages of two groups this alike are taken as one person; see docs/acceptance.md
 
 Vector = list[float]
@@ -67,6 +69,27 @@ def label(lines: list[Line], vectors: list[Vector | None], people: dict[str, lis
         name = match(vector, people) if vector and line.end - line.start >= MIN_SECONDS else None
         out.append(replace(line, name=name or "", guessed=bool(name)))
     return out
+
+
+def follow(lines: list[Line], vectors: list[Vector | None], speakers: list[int]) -> list[Line]:
+    """Lines without a name take the one of their speaker (-1: nobody), when nearly all that speaker says has it.
+
+    A speaker whose lines mostly match nobody stays unnamed, so a stranger does not become someone known.
+    """
+    said: dict[int, Counter[str]] = {}
+    for line, vector, speaker in zip(lines, vectors, speakers, strict=True):
+        if vector and speaker >= 0:
+            said.setdefault(speaker, Counter())[line.name] += len(line.text.split())
+    names = {}
+    for speaker, words in said.items():
+        name, most = words.most_common(1)[0]
+        if most >= SAME_SPEAKER * words.total():
+            names[speaker] = name
+    return [
+        replace(line, name=name, guessed=True)
+        if not line.lost and not line.name and (name := names.get(speaker)) else line
+        for line, speaker in zip(lines, speakers, strict=True)
+    ]
 
 
 def _unit(vector: Vector) -> Vector:

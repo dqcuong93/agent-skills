@@ -43,8 +43,8 @@ def main() -> None:
         store.save()
 
         runtime.HOME = home = run / "home"
-        files = [runtime.python(), runtime.voice_model(), runtime.turn_model(),
-                 *(runtime.model_dir(name) / f for name in runtime.MODELS for f in runtime.MODEL_FILES)]
+        files = [runtime.python(), runtime.voice_model(),
+                 *(runtime.model_dir(name) / f for name, model in runtime.MODELS.items() for f in model.files)]
         for file in files:
             file.parent.mkdir(parents=True, exist_ok=True)
             file.touch()
@@ -53,7 +53,7 @@ def main() -> None:
         cache = pipeline.cache_path(audio, home)
         cache.parent.mkdir()
         vectors = [VECTOR if line.guessed else None for line in lines]
-        cache.write_text(json.dumps({"lines": [asdict(line) for line in lines], "vectors": vectors, "once": {}}))
+        cache.write_text(json.dumps({"lines": [asdict(line) for line in lines], "vectors": vectors, "speakers": [-1] * len(lines), "once": {}}))
         print(run)
 
 

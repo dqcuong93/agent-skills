@@ -20,7 +20,7 @@ claude plugin install meeting@dqcuong93
 Run the commands from inside your notes vault. The first `/meeting:recap`:
 
 1. drafts a config note (folders, language, glossary) and writes it after you agree. It is an ordinary note, so it syncs with the vault;
-2. asks before installing to `~/.local/share/meeting-plugin/`: speech packages, a speech model, a 40 MB voice model and a 6 MB model that finds where another person takes over. About 2.3 GB on disk, or 11 GB with an NVIDIA card (see below).
+2. asks before installing to `~/.local/share/meeting-plugin/`: speech packages, a speech model, a 40 MB voice model and a 400 MB model that finds who talks when ([Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization)). About 2.7 GB on disk, or 11.5 GB with an NVIDIA card (see below).
 
 On a second machine, install the plugin and run it: the config, notes and voices are already in your synced folders. If the recordings folder has another path there, it asks once and remembers it on that machine only.
 
@@ -35,7 +35,7 @@ When the card is busy or fails, it says so and uses the small model. Languages: 
 
 ## Speakers
 
-A line is cut where another person takes over. When two people talk at once, their words stay in one line, under one name or `?`.
+The plugin first works out who talks when over the whole recording, as numbers without names. A line is cut where another person takes over, and a line whose voice is unclear takes the name most of that speaker's lines have. When two people talk at once, their words stay in one line, under one name. It tells at most eight people apart, and someone who says very little can end up under the name of another.
 
 Without samples every line is `?`. There are two ways to name people:
 

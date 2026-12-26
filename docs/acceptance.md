@@ -546,6 +546,29 @@ Three lines of B that hold two people, by the owner's ear, are still not cut: in
 
 Not finished: ReDimNet2+, too slow on the processor. A Vietnamese ResNet293 was tried on the two recordings only and did worse than SimAM.
 
+### Nemotron 3 Diarization, 2026-12-26
+
+It replaces the small cutting model of the two sections above. Same four AMI meetings and the same truth, run through the plugin's own code. "Unknown" leaves out the samples of one or two of the four people, over every choice of who:
+
+| Of the words of known people | Right name | Wrong name | No name | Unknown person's words that got a name |
+|---|---|---|---|---|
+| Before, all known | 88.4% | 4.2% | 7.5% | |
+| **Now, all known** | 97.4% | 2.6% | 0.1% | |
+| Before, one unknown | 88.7% | 3.0% | 8.4% | 17.1% |
+| **Now, one unknown** | 97.4% | 1.7% | 0.9% | 2.9% |
+| Before, two unknown | 88.9% | 1.6% | 9.5% | 11.6% |
+| **Now, two unknown** | 97.5% | 0.9% | 1.7% | 1.9% |
+
+Step by step, all known: cutting with the new model and taking the voice only where one person talks gives 91.1% right and 1.9% wrong; giving lines without a name the one of their speaker gives the rest. All four meetings improved in right names, and none got worse in wrong ones. The model was trained on other AMI meetings, so a room and language it has never heard may do worse.
+
+The two Vietnamese recordings: words with a name went from 87% to 97% (A) and from 89% to 98% (B). That is not the share that is right. The owner listened to 12 random lines, unsure of some voices: a line of two people that had no name is now cut in two with both names right; the two lines with a wrong name still have it, one of them because the model puts a person who says little under the number of one who talks a lot. The model found only four speakers in B.
+
+Running again after `finish`: 0.2% (A) and 0.6% (B) of the words lost their name.
+
+Cost: two hours of audio take 14 s on the card (1.3 GB of its memory) and 126 s on eight processor threads (2.5 GB of memory). Both give the same answer in 99.95% of the frames.
+
+Not verified: Vietnamese with word-level truth, more than eight people, a laptop.
+
 ## Still open
 
 - `evals/pre-existing` variant c: the stray `Pre-existing CRITICAL` line for a counted finding came back once on 0.7.1 (Sonnet).

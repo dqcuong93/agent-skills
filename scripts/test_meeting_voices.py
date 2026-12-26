@@ -65,6 +65,33 @@ class LabelTest(unittest.TestCase):
         self.assertEqual((out[0].name, out[0].guessed), ("", False))
 
 
+class FollowTest(unittest.TestCase):
+    def names(self, *lines):
+        """Each line is (name, words, speaker); a name with @ is confirmed, and "" with 0 words has no vector."""
+        made = [Line(n, n + 1, "từ " * words, name.lstrip("@"), bool(name) and name[0] != "@")
+                for n, (name, words, _) in enumerate(lines)]
+        out = voices.follow(made, [X if words else None for _, words, _ in lines], [who for *_, who in lines])
+        return ["" if not x.name else x.name if x.guessed else "@" + x.name for x in out]
+
+    def test_lines_without_a_name_take_the_one_of_their_speaker(self):
+        self.assertEqual(self.names(("Mai", 8, 0), ("", 2, 0), ("", 0, 0), ("Lan", 5, 1), ("", 0, 1)),
+                         ["Mai", "Mai", "Mai", "Lan", "Lan"])
+
+    def test_a_stranger_does_not_become_someone_known(self):
+        self.assertEqual(self.names(("Mai", 4, 0), ("", 6, 0)), ["Mai", ""])
+        self.assertEqual(self.names(("Mai", 6, 0), ("", 4, 0)), ["Mai", ""])
+
+    def test_a_name_of_its_own_stays(self):
+        self.assertEqual(self.names(("Mai", 8, 0), ("Lan", 1, 0), ("@Tú", 1, 0)), ["Mai", "Lan", "@Tú"])
+
+    def test_where_nobody_talks_there_is_nobody_to_follow(self):
+        self.assertEqual(self.names(("Mai", 8, -1), ("", 2, -1)), ["Mai", ""])
+
+    def test_a_lost_line_gets_no_name(self):
+        lines = [Line(0, 5, "một hai", "Mai", True), Line(5, 35, "", lost=True)]
+        self.assertEqual(voices.follow(lines, [X, None], [0, 0])[1].name, "")
+
+
 class SettleTest(unittest.TestCase):
     def test_a_voice_that_is_clearly_someone_replaces_their_samples(self):
         self.assertEqual(voices.settle([at(0.65)], {"Mai": [X], "Lan": [[0.0, 0.0, 1.0]]}),

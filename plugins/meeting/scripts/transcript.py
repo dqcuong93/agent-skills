@@ -25,7 +25,7 @@ WORD_SECONDS = 0.5  # how long the few words of a sparse line are taken to last
 LONGEST_MERGED_WINDOW = 35.0
 LONGEST_PIECE = 25.0  # what the speech model hears at once
 PAUSE, LONGEST_LINE = 0.7, 10.0  # a line ends at this silence, or before it gets this long; see docs/acceptance.md
-SHORTEST_TURN, TURN_PRICE = 1.0, 0.7  # for `at_turns`; see docs/acceptance.md
+SHORTEST_TURN, TURN_PRICE = 0.5, 0.7  # for `at_turns`; see docs/acceptance.md
 SHORTEST_LOST = 1.0  # seconds of speech in what is left of a trimmed lost line
 LONGEST_BLOCK = 30.0  # seconds `compact` joins under one time, so a quote can still be found
 
@@ -75,7 +75,7 @@ def at_turns(words: list[Word], talking: list[list[float]]) -> list[list[Word]]:
         path.append(origin[path[-1]])
     parts = [([word for _, word in some], who)
              for who, some in groupby(zip(reversed(path), words, strict=True), key=lambda pair: pair[0])]
-    while len(parts) > 1:  # a part too short to know its voice goes to the shorter neighbour
+    while len(parts) > 1:  # a part that is hardly a word goes to the shorter neighbour
         lengths = [part[-1][1] - part[0][0] for part, _ in parts]
         at = min(range(len(parts)), key=lengths.__getitem__)
         if lengths[at] >= SHORTEST_TURN:

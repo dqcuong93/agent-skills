@@ -38,7 +38,7 @@ class PipelineCase(unittest.TestCase):
         lines = [{"start": s, "end": s + 5, "text": t} for s, t in ((0, "xin chào"), (5, "tôi đồng ý"), (10, "xong nhé"))]
         path = pipeline.cache_path(self.audio, self.home)
         path.parent.mkdir(parents=True)
-        path.write_text(json.dumps({"lines": lines, "vectors": [A, B, B], "once": {}}))
+        path.write_text(json.dumps({"lines": lines, "vectors": [A, B, B], "speakers": [-1, -1, -1], "once": {}}))
         return path
 
     def know(self, name, vector):
@@ -193,9 +193,9 @@ class VoiceTest(PipelineCase):
 class PickedTest(unittest.TestCase):
     def test_only_a_stretch_inside_the_recording(self):
         with mock.patch.object(pipeline.Listener, "__init__", lambda self, samples: setattr(self, "samples", samples)), \
-             mock.patch.object(pipeline.Listener, "vector", lambda self, start, end: [start, end]):
+             mock.patch.object(pipeline.Listener, "vector", lambda self, spans: spans):
             listener = pipeline.Listener(range(20 * pipeline.RATE))
-            self.assertEqual(listener.picked("00:10", "00:20"), [10, 20])
+            self.assertEqual(listener.picked("00:10", "00:20"), [(10, 20)])
             for start, end in (("00:10", "00:05"), ("00:10", "10.02"), ("00:15", "00:25"), ("01:00", "01:10")):
                 with self.subTest(start=start, end=end), self.assertRaises(pipeline.PipelineError):
                     listener.picked(start, end)
@@ -227,6 +227,19 @@ class AddVoiceTest(PipelineCase):
         with self.assertRaisesRegex(pipeline.PipelineError, "already has a better sample"):
             pipeline.execute(args)
         self.assertEqual(voices.Store.load(self.store).people(), {"Lan": [A]})
+
+
+class SpeakerTest(PipelineCase):
+    def test_a_line_that_is_like_nobody_takes_the_name_of_its_speaker(self):
+        path = self.cached()
+        cache = json.loads(path.read_text())
+        cache["vectors"][1] = [-1.0, 0.0]
+        for line, words in zip(cache["lines"], ("một hai ba bốn năm", "ừ", "sáu bảy"), strict=True):
+            line["text"] = words
+        path.write_text(json.dumps({**cache, "speakers": [0, 0, 1]}))
+        self.know("Mai", A)
+        self.cli("relabel", self.audio, "--voices", self.store)
+        self.assertEqual(self.names(), ["~Mai", "~Mai", "?"])
 
 
 class RunTest(PipelineCase):
@@ -290,7 +303,7 @@ class ModelTest(unittest.TestCase):
     def transcribe(self, gpu, fails=()):
         used = []
 
-        def listen_to_all(samples, language, name):
+        def listen_to_all(samples, language, name, talking):
             used.append(name)
             if name in fails:
                 raise RuntimeError("CUDA out of memory. Tried to allocate 1 GiB. Long details")
@@ -298,7 +311,7 @@ class ModelTest(unittest.TestCase):
 
         with (mock.patch.object(pipeline.runtime, "gpu", return_value=gpu), mock.patch("builtins.print") as printed,
               mock.patch.object(pipeline, "listen_to_all", listen_to_all)):
-            return pipeline.transcribe([], "vi"), used, " ".join(str(call.args[0]) for call in printed.call_args_list)
+            return pipeline.transcribe([], "vi", None), used, " ".join(str(call.args[0]) for call in printed.call_args_list)
 
     def test_the_large_model_only_with_a_card(self):
         self.assertEqual(self.transcribe(gpu=True)[:2], (["large"], ["large"]))

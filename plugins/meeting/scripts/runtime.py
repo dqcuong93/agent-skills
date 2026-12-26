@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check and install what the pipeline needs: a virtualenv, speech models and a voice model. Standard library only.
+"""Check and install what the pipeline needs: a virtualenv, speech models and two for voices. Standard library only.
 
 Usage: runtime.py status | runtime.py install
 
@@ -34,13 +34,26 @@ PACKAGES_MB = {"cpu": 1300, "gpu": 6000}
 GPU_MB = 7500  # the large model takes about 5 GB of the card
 
 
+SPEECH_FILES = (
+    "config.json", "generation_config.json", "processor_config.json", "tokenizer.json", "tokenizer_config.json",
+    "special_tokens_map.json", "chat_template.jinja",
+    "alignment_tokenizer/tokenizer.json", "alignment_tokenizer/tokenizer_config.json", "model.safetensors",
+)
+
+
 class Model(NamedTuple):
     url: str
-    sha256: str
+    sha256: str  # of model.safetensors
     megabytes: int
+    files: tuple[str, ...] = SPEECH_FILES
 
 
 MODELS = {
+    "speakers": Model(  # Nemotron 3 Diarization: who talks when, without knowing any name
+        "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/",
+        "c074d86335b3b794f8fa5edc25594558f128bdb3914d27806a3a5a2e44963cb6", 400,
+        ("config.json", "processor_config.json", "model.safetensors"),
+    ),
     "small": Model(
         "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano/resolve/d99838e261282b5198596c33d7a106ca66230ff0/",
         "4b59b6cec716eb988ac7e2e519293d42c5ddd6c615f58914849508f6d2bedc14", 920,
@@ -50,11 +63,6 @@ MODELS = {
         "fa297096a0ca09110b7d21c89a8987ed5e8bfbd377809221dd45f0da11319e30", 4300,
     ),
 }
-MODEL_FILES = (
-    "config.json", "generation_config.json", "processor_config.json", "tokenizer.json", "tokenizer_config.json",
-    "special_tokens_map.json", "chat_template.jinja",
-    "alignment_tokenizer/tokenizer.json", "alignment_tokenizer/tokenizer_config.json", "model.safetensors",
-)
 LANGUAGES = ("ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh")
 
 VOICE_URL = (  # the misspelt release name is the real one
@@ -62,12 +70,6 @@ VOICE_URL = (  # the misspelt release name is the real one
 )
 VOICE_SHA256 = "f1ee61be04000b50392a63442e5dd9feaea7e81dddd494d3647cf1c3d88a1498"
 VOICE_MB = 40
-TURN_URL = (  # pyannote segmentation 3.0: who of the people nearby talks when, without knowing any name
-    "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/"
-    "9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.onnx"
-)
-TURN_SHA256 = "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079"
-TURN_MB = 6
 
 
 class InstallError(Exception):
@@ -105,20 +107,16 @@ def voice_model() -> Path:
     return HOME / "models" / f"{MODEL_ID}.onnx"
 
 
-def turn_model() -> Path:
-    return HOME / "models" / "pyannote-segmentation-3.0.onnx"
-
-
 def status() -> dict:
     kind = "gpu" if gpu() else "cpu"
     # packages for a card also work without one, so a card that is briefly gone installs nothing
     installed = venv_stamp().read_text() if python().exists() and venv_stamp().is_file() else ""
-    states = {"packages": installed in (packages_id(kind), packages_id("gpu")), "voice": voice_model().is_file(),
-              "turns": turn_model().is_file()}
-    sizes = {"packages": PACKAGES_MB[kind], "voice": VOICE_MB, "turns": TURN_MB}
-    for name in ("small", "large") if kind == "gpu" else ("small",):
-        states[name] = all((model_dir(name) / file).is_file() for file in MODEL_FILES)
-        sizes[name] = MODELS[name].megabytes
+    states = {"packages": installed in (packages_id(kind), packages_id("gpu")), "voice": voice_model().is_file()}
+    sizes = {"packages": PACKAGES_MB[kind], "voice": VOICE_MB}
+    for name, model in MODELS.items():
+        if name != "large" or kind == "gpu":
+            states[name] = all((model_dir(name) / file).is_file() for file in model.files)
+            sizes[name] = model.megabytes
     return {key: "ok" if ok else "missing" for key, ok in states.items()} | {
         "gpu": kind == "gpu", "download_mb": sum(sizes[key] for key, ok in states.items() if not ok)}
 
@@ -177,11 +175,9 @@ def install() -> None:
     state = status()
     if state["voice"] == "missing":
         fetch(VOICE_URL, voice_model(), VOICE_SHA256)
-    if state["turns"] == "missing":
-        fetch(TURN_URL, turn_model(), TURN_SHA256)
     for name, model in MODELS.items():
         if state.get(name) == "missing":
-            for file in MODEL_FILES:
+            for file in model.files:
                 fetch(model.url + file, model_dir(name) / file, model.sha256 if file == "model.safetensors" else None)
     if state["packages"] == "missing":
         make_venv("gpu" if state["gpu"] else "cpu")

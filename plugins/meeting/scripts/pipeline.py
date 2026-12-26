@@ -25,6 +25,7 @@ import os
 import sys
 import time
 from dataclasses import asdict
+from itertools import groupby
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -37,6 +38,7 @@ RATE = 16000
 THREADS = min(8, max(4, (os.cpu_count() or 4) // 2))
 RETRY_PADDING = (0, 4, -3)  # seconds added on both sides of a lost window, tried in this order
 GPU_FREE = 6.0  # GB of the card the large model needs, with some room
+SPEAKERS_FREE = 2.0  # and the model that tells speakers apart
 LONGEST_ANSWER = 445  # tokens for one piece; speech never fills it, a model stuck in a loop would
 LONGEST_SAMPLE = 12  # seconds of a line used for its voice vector
 
@@ -108,17 +110,22 @@ def decode(audio: Path):
     return samples
 
 
+def quiet() -> None:
+    """Load nothing from the network, and no warning per piece. Before any other import of transformers, which reads this once."""
+    os.environ.update(HF_HUB_OFFLINE="1", DISABLE_KERNEL_MAPPING="1")
+    from transformers.utils import logging
+
+    logging.set_verbosity_error()
+    logging.disable_progress_bar()
+
+
 class Recognizer:
     """The speech model: the large one on a graphics card, the small one on the processor."""
 
-    def __init__(self, samples, language: str, name: str):
-        os.environ.update(HF_HUB_OFFLINE="1", DISABLE_KERNEL_MAPPING="1")  # load nothing from the network
+    def __init__(self, samples, language: str, name: str, talking: Talking):
+        quiet()
         import torch
         from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
-        from transformers.utils import logging
-
-        logging.set_verbosity_error()  # else a warning per piece
-        logging.disable_progress_bar()
 
         if name == "large":
             if not torch.cuda.is_available():
@@ -129,7 +136,7 @@ class Recognizer:
             torch.set_num_threads(THREADS)
         folder = runtime.model_dir(name)
         self.samples, self.language, self.torch = samples, language, torch
-        self.turns = Turns(samples)
+        self.talking = talking
         self.batch = 8 if name == "large" else 1  # one at a time keeps the processor run under 4 GB
         self.processor = AutoProcessor.from_pretrained(folder)
         self.model = AutoModelForSpeechSeq2Seq.from_pretrained(
@@ -148,40 +155,65 @@ class Recognizer:
             inputs["attention_mask"], language=self.language, audio_chunk_index=inputs.get("audio_chunk_index"),
         )
         return [tr.line_of(part) for span, found in zip(spans, timed, strict=True)
-                for words in tr.at_pauses(timed_words(found, span)) for part in self.turns.cut(words)]
+                for words in tr.at_pauses(timed_words(found, span)) for part in self.talking.cut(words)]
 
 
-class Turns:
-    """Cuts a line where another person takes over. The model hears 10 seconds and knows no names."""
+class Talking:
+    """Who talks when, over the whole recording: up to eight people, known by number only."""
 
-    WINDOW = 10.0
-    # what each of its answers means: nobody, one of three people, or two of them at once
-    TALKING = ((0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0), (1, 0, 1), (0, 1, 1))
+    FRAMES = 100  # a second
+    PIECE, EDGE = 300, 1  # seconds; two hours prepared at once take 7 GB of memory, in pieces 2.5
+    CLEAR = 0.5  # someone surely talks in a frame
+    FAINT = 0.15  # below this on average, nobody does
+    SHORTEST = 0.2  # seconds a stretch with one voice needs to be of use
 
     def __init__(self, samples):
-        import onnxruntime
+        quiet()
+        import torch
+        from transformers import AutoModelForAudioFrameClassification, AutoProcessor
 
-        options = onnxruntime.SessionOptions()
-        options.intra_op_num_threads = THREADS
-        self.samples, self.session = samples, onnxruntime.InferenceSession(str(runtime.turn_model()), options)
+        print("finding who talks when", flush=True)
+        torch.set_num_threads(THREADS)
+        card = torch.cuda.is_available() and torch.cuda.mem_get_info()[0] / 1e9 >= SPEAKERS_FREE
+        folder = runtime.model_dir("speakers")
+        prepare = AutoProcessor.from_pretrained(folder)
+        model = AutoModelForAudioFrameClassification.from_pretrained(folder).to("cuda" if card else "cpu").eval()
+        hop, pieces = RATE // self.FRAMES, []
+        for start in range(0, len(samples), self.PIECE * RATE):
+            before = max(0, start - self.EDGE * RATE)
+            end = min(len(samples), start + self.PIECE * RATE)
+            features = prepare(samples[before:end + self.EDGE * RATE], sampling_rate=RATE).input_features
+            pieces.append(features[:, (start - before) // hop:][:, :-(-(end - start) // hop)])
+        with torch.inference_mode():
+            answers = model(input_features=torch.cat(pieces, 1).to(model.device)).logits[0]
+            self.people = answers.float().sigmoid().cpu().numpy()  # a row per frame, a column per person
+        del model, answers
+        torch.cuda.empty_cache()
+
+    def between(self, start: float, end: float):
+        first = min(int(start * self.FRAMES), len(self.people) - 1)
+        return self.people[first:max(first + 1, int(end * self.FRAMES))]
 
     def cut(self, words: list[tr.Word]) -> list[list[tr.Word]]:
-        import numpy as np
+        return tr.at_turns(words, [self.between(start, end).mean(0).tolist() for start, end, _ in words])
 
-        begin, end = words[0][0], words[-1][1]
-        if len(words) < 2 or end - begin < 2 * tr.SHORTEST_TURN:
-            return [words]
-        total = len(self.samples) / RATE
-        begin = max(0.0, min((begin + end - self.WINDOW) / 2, total - self.WINDOW))
-        first, size = int(begin * RATE), int(self.WINDOW * RATE)
-        audio = np.asarray(self.samples[first:first + size], np.float32)
-        audio = np.pad(audio, (0, size - len(audio)))
-        answers = self.session.run(None, {self.session.get_inputs()[0].name: audio[None, None]})[0][0]
-        talking = np.exp(answers) @ np.array(self.TALKING)  # the answers are logarithms of probabilities
-        rate = len(talking) / self.WINDOW
-        spans = [(max(0, int((start - begin) * rate)), int((stop - begin) * rate)) for start, stop, _ in words]
-        spans = [(min(a, len(talking) - 1), b) for a, b in spans]
-        return tr.at_turns(words, [talking[a:max(a + 1, b)].mean(0).tolist() for a, b in spans])
+    def speaker(self, line: tr.Line) -> int:
+        """The number of the person who talks most in this line; -1 when nobody does."""
+        talk = self.between(line.start, line.end).mean(0)
+        return int(talk.argmax()) if talk.max() > self.FAINT else -1
+
+    def alone(self, line: tr.Line, speaker: int) -> list[tr.Span]:
+        """Where only this person talks, or the whole line when that is too little to know a voice by."""
+        frames = self.between(line.start, line.end) > self.CLEAR
+        clean = frames[:, speaker] & (frames.sum(1) == 1)
+        spans, at = [], 0
+        for one_voice, some in groupby(clean):
+            length = len(list(some))
+            if one_voice and length >= self.SHORTEST * self.FRAMES:
+                spans.append((line.start + at / self.FRAMES, line.start + (at + length) / self.FRAMES))
+            at += length
+        enough = speaker >= 0 and sum(end - start for start, end in spans) >= voices.MIN_SECONDS
+        return spans if enough else [(line.start, line.end)]
 
 
 def timed_words(found: dict, span: tr.Span) -> list[tr.Word]:
@@ -199,19 +231,19 @@ def timed_words(found: dict, span: tr.Span) -> list[tr.Word]:
     return words
 
 
-def transcribe(samples, language: str) -> list[tr.Line]:
+def transcribe(samples, language: str, talking: Talking) -> list[tr.Line]:
     if runtime.gpu():
         try:
             print("using the large model on the graphics card", flush=True)
-            return listen_to_all(samples, language, "large")
+            return listen_to_all(samples, language, "large", talking)
         except RuntimeError as error:  # out of memory is one too
             print(f"WARNING the graphics card could not be used ({str(error).split('. ')[0]}); "
                   "using the small model on the processor", flush=True)
             gc.collect()
-    return listen_to_all(samples, language, "small")
+    return listen_to_all(samples, language, "small", talking)
 
 
-def listen_to_all(samples, language: str, name: str) -> list[tr.Line]:
+def listen_to_all(samples, language: str, name: str, talking: Talking) -> list[tr.Line]:
     from faster_whisper.vad import VadOptions, get_speech_timestamps
 
     phrases = tr.load_phrases(language)
@@ -219,7 +251,7 @@ def listen_to_all(samples, language: str, name: str) -> list[tr.Line]:
     speech = [(span["start"] / RATE, span["end"] / RATE) for span in get_speech_timestamps(samples, options)]
     if not speech:
         return []
-    recognizer = Recognizer(samples, language, name)
+    recognizer = Recognizer(samples, language, name, talking)
     total = len(samples) / RATE
     # Everything is listened to, quiet parts too: the speech detector misses short remarks.
     spans, lines, reported, began = tr.pieces(speech, total), [], 0.0, time.time()
@@ -253,10 +285,12 @@ class Listener:
         config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(runtime.voice_model()), num_threads=THREADS)
         self.samples, self.extractor = samples, sherpa_onnx.SpeakerEmbeddingExtractor(config)
 
-    def vector(self, start: float, end: float) -> voices.Vector:
-        end = min(end, start + LONGEST_SAMPLE)
+    def vector(self, spans: list[tr.Span]) -> voices.Vector:
+        import numpy as np
+
+        heard = np.concatenate([self.samples[int(start * RATE):int(end * RATE)] for start, end in spans])
         stream = self.extractor.create_stream()
-        stream.accept_waveform(RATE, self.samples[int(start * RATE):int(end * RATE)])
+        stream.accept_waveform(RATE, heard[:LONGEST_SAMPLE * RATE])
         stream.input_finished()
         return [round(value, 6) for value in self.extractor.compute(stream)]
 
@@ -266,7 +300,7 @@ class Listener:
         if not 0 <= begin <= stop - voices.MIN_SECONDS or stop > total:
             raise PipelineError(f"{start} to {end} is not a stretch of at least {voices.MIN_SECONDS:.0f} s "
                                 f"in this recording of {total:.0f} s")
-        return self.vector(begin, stop)
+        return self.vector([(begin, stop)])
 
 
 def run(audio: Path, language: str) -> dict:
@@ -277,6 +311,7 @@ def run(audio: Path, language: str) -> dict:
     if cache and "vectors" in cache:
         cache = None
     samples = decode(audio)
+    talking = None
     if not cache:
         if written.is_file():
             text = written.read_text(encoding="utf-8")
@@ -290,15 +325,18 @@ def run(audio: Path, language: str) -> dict:
                 print(f"WARNING the existing transcript has {len(invented)} passages that look invented; "
                       "move it away and run again to recover them", flush=True)
         else:
-            lines = transcribe(samples, language)
+            talking = Talking(samples)
+            lines = transcribe(samples, language, talking)
             gc.collect()  # the speech model's memory goes back before the voice model loads
             save_cache(audio, {"lines": lines, "once": {}})  # the slow part survives an interruption
         cache = {"lines": lines, "once": {}}
+    talking = talking or Talking(samples)
     listener = Listener(samples)
     print("comparing voices", flush=True)
+    cache["speakers"] = [-1 if line.lost else talking.speaker(line) for line in cache["lines"]]
     cache["vectors"] = [
-        None if line.lost or line.end - line.start < voices.MIN_SECONDS else listener.vector(line.start, line.end)
-        for line in cache["lines"]
+        None if line.lost or line.end - line.start < voices.MIN_SECONDS else listener.vector(talking.alone(line, speaker))
+        for line, speaker in zip(cache["lines"], cache["speakers"], strict=True)
     ]
     return cache
 
@@ -328,7 +366,8 @@ def known(cache: dict, store: voices.Store) -> dict[str, list[voices.Vector]]:
 def finish_labels(audio: Path, cache: dict, store: voices.Store) -> None:
     before = known(cache, store)
     people = voices.settle(averages(cache), before)
-    cache["lines"] = lines = voices.label(cache["lines"], cache["vectors"], people)
+    lines = voices.label(cache["lines"], cache["vectors"], people)
+    cache["lines"] = lines = voices.follow(lines, cache["vectors"], cache["speakers"])
     written = transcript_path(audio)
     if written.is_file():
         write_whole(written, tr.refresh(written.read_text(encoding="utf-8"), lines))
