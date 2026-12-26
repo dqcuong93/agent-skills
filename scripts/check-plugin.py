@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Structural checks for the qa plugin that `claude plugin validate` does not cover."""
+"""Structural checks that `claude plugin validate` does not cover: every plugin's skills, then qa's files."""
 
 from __future__ import annotations
 
@@ -55,7 +55,10 @@ def main() -> int:
             if f"| `{key}` |" not in signal_text:
                 fails.append(f"signals: stack key `{key}` has no row in stack-signals.md")
 
-    for skill_md in sorted(PLUGIN.glob("skills/*/SKILL.md")):
+    for skill_md in sorted(ROOT.glob("plugins/*/skills/*/SKILL.md")):
+        checks += 1
+        if not re.search(r"^description: Use when ", skill_md.read_text().split("\n---", 1)[0], re.M):
+            fails.append(f"description: {skill_md.relative_to(ROOT)} does not start with 'Use when'")
         for cmd in INJECTION.findall(skill_md.read_text()):
             checks += 1
             if any(op in cmd for op in SHELL_OPS):
@@ -117,12 +120,12 @@ def main() -> int:
     if BANNED.is_file():
         words = [w.strip().lower() for w in BANNED.read_text().splitlines() if w.strip()]
         tracked = subprocess.run(
-            ["git", "ls-files", "-co", "--exclude-standard"],
+            ["git", "ls-files", "-z", "-co", "--exclude-standard"],
             cwd=ROOT, capture_output=True, text=True, check=True,
-        ).stdout.split()
+        ).stdout.split("\0")
         for rel in tracked:
             path = ROOT / rel
-            if path.suffix not in {".md", ".json", ".yml", ".py", ".excalidraw"} or not path.is_file():
+            if path.suffix not in {".md", ".json", ".yml", ".py", ".txt", ".excalidraw"} or not path.is_file():
                 continue
             low = path.read_text(errors="ignore").lower()
             for word in words:

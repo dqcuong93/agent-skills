@@ -9,10 +9,10 @@ review-after-days: 180
 
 ## Layout
 
-- backend: `git_conventions/`, `pyproject.toml`, `.pre-commit-hooks.yaml`, `plugins/qa/scripts/` (includes visual_checks.js, run in the page), `scripts/`
+- backend: `git_conventions/`, `pyproject.toml`, `.pre-commit-hooks.yaml`, `plugins/qa/scripts/` (includes visual_checks.js, run in the page), `plugins/meeting/scripts/`, `plugins/meeting/data/`, `scripts/`
 - frontend:
-- infra: `.github/`, `.claude-plugin/`, `plugins/qa/.claude-plugin/`
-- docs: `README.md`, `CLAUDE.md`, `docs/`, `plugins/qa/skills/` (prompts that drive an agent), `plugins/qa/stack-signals.md`
+- infra: `.github/`, `.claude-plugin/`, `plugins/qa/.claude-plugin/`, `plugins/meeting/.claude-plugin/`
+- docs: `README.md`, `CLAUDE.md`, `docs/`, `plugins/qa/skills/` (prompts that drive an agent), `plugins/meeting/skills/`, `plugins/qa/stack-signals.md`
 - tests: `scripts/test_*.py`, `evals/` (fixture pages have faults on purpose)
 - ignore: `LICENSE`, `.gitignore`
 
@@ -26,7 +26,7 @@ review-after-days: 180
 - coverage-reports:
 - docs-check: `python3 scripts/check-plugin.py`
 - perf:
-- extra: `claude plugin validate . --strict`; `claude plugin validate ./plugins/qa --strict`; `evals/visual-check/run.sh` (after a change to visual_check.py, visual_checks.js or visual_rules.py)
+- extra: `claude plugin validate . --strict`; `claude plugin validate ./plugins/qa --strict`; `claude plugin validate ./plugins/meeting --strict`; `evals/visual-check/run.sh` (after a change to visual_check.py, visual_checks.js or visual_rules.py)
 
 ## Invariants
 
@@ -36,6 +36,9 @@ review-after-days: 180
 - INV-004: `/qa:finish` never commits, pushes, tags or rewrites history — enforced by its `allowed-tools` and Hard rule · `plugins/qa/skills/finish/SKILL.md`
 - INV-005: the `/qa:review` fork pins no `model:` — enforced by `scripts/check-plugin.py` · CLAUDE.md § Gotchas found while building
 - INV-006: the install snippets pin the version in `plugin.json` — enforced by `scripts/check-plugin.py`
+- INV-007: only `plugins/meeting/scripts/pipeline.py` imports speech packages, inside functions; every other meeting script is standard library only — enforced by CI running `scripts/test_meeting_*.py` without them
+- INV-008: a voice sample is stored only with the date the person agreed, and removing a person always works — enforced by `scripts/test_meeting_voices.py`, `scripts/test_meeting_pipeline.py`
+- INV-009: the words of an existing transcript are never changed, only names on its lines — enforced by `scripts/test_meeting_transcript.py`, `scripts/test_meeting_pipeline.py`
 
 ## Critical areas
 
@@ -73,6 +76,7 @@ review-after-days: 180
 
 ## Docs to keep in sync
 
+- `/meeting:*` skills, the transcript format, what is downloaded — `docs/MEETING.md`
 - profile format — `plugins/qa/skills/init-profile/profile-template.md`, `docs/USAGE.md` (§ The profile)
 - `/qa:finish`, the gate, the visual check — `docs/USAGE.md` (§ Finish)
 - `/qa:review` — `docs/USAGE.md` (§ Review)

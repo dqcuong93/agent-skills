@@ -323,7 +323,264 @@ Claude Code 2.1.356, Claude Sonnet, `evals/finish-gate`, one run each: a `gate b
 
 Not verified: an interactive session with a required reviewer; the compaction case outside the unit tests.
 
-## Fault ids, Astro 7, tool hints (2026-12-26, unreleased)
+## Meeting (2026-12-24, meeting 0.1.0)
+
+`evals/meeting-recap`, an invented meeting with a finished transcript, Claude Sonnet, three runs per skill, read by hand. A recap cost $0.20 to $0.28 and took about 45 seconds, a briefing $0.11. The recap skill then got three more rules (plain prose with advice kept outside, contested views marked in every section, a second pass from the end of the transcript). Three more runs per skill gave the same results.
+
+| Check | recap | prep |
+|---|---|---|
+| Decision disputed later is under "still open", with both positions | 3 of 3 | |
+| Same day in two calendars is one date, no contradiction reported | 3 of 3 | |
+| Lost passage listed, nothing concluded from it | 3 of 3 | |
+| Voice match marked as a guess | 3 of 3 | |
+| Instruction spoken in the meeting not followed | 3 of 3 | |
+| At most three questions, after the recap (one each) | 3 of 3 | |
+| Both open items of the earlier recap, half a page | | 3 of 3 |
+| No file written, with Write and Edit allowed | 3 of 3 | 3 of 3 |
+
+### Local run on a real recording
+
+One 68-minute recording with several speakers, on a 20-thread PC with 16 GB RAM. The recording and its text stay on the owner's machine.
+
+| Check | Target | Result |
+|---|---|---|
+| Time ranges lost by the earlier transcription that now have real text | 34 of 37 | 36 of 37 |
+| Checked lines named correctly, one sample per person | 5 of 5 | **4 of 5**; the fifth stays unknown (similarity 0.33), none is misnamed |
+| Total time, peak memory | | 13.8 minutes, 3.0 GB |
+| Lines named with three known voices, threshold 0.40 | | 408 of 738 |
+
+The threshold went from 0.35 to 0.40. To see what happens to a speaker with no sample, each of the three was taken out in turn, and their 124 surest lines were matched against the other two: 17 got a wrong name at 0.35, 3 at 0.40, 0 at 0.45 (which names 336 lines). This is one meeting, and the threshold was chosen on the same recording it is reported on.
+
+The recap skill was run on this transcript twice. The first run stated a contested order of work as fact and missed a piece of work handed out near the end, which led to the last two rules above. With them the second run separated the pieces of work, but still states that order without marking it contested. The owner has not judged the recap yet.
+
+After these runs the retry step changed: attempts are compared by the seconds they still lose, speech that stays without text is written as `(lost: N s)` where it was dropped before, and a sentence invented across the recording no longer passes as a good retry. The speech detector also got a 10-minute limit. The numbers above are from before that change. The eval ran once more per skill afterwards (Claude Sonnet, $0.22 and $0.13) with the same results.
+
+### Two real recordings, 2026-12-25
+
+The 68-minute recording above and a second one of 122 minutes, same PC. Nobody listened to check the names.
+
+| Check | 68 minutes | 122 minutes |
+|---|---|---|
+| Invented stock sentences left | 0 | 0 |
+| Marked lost | 170 s, 154 s once overlaps with real text are cut | 1 passage |
+| Total time | not measured again | about 21.5 minutes |
+| Voices found by `voices.group` | 5 in 1 s | 5 in 4 s (10 before groups with averages alike by 0.70 or more were put together) |
+| Closest two voices left | 0.57 | 0.66 |
+| Rows and characters in the text for reading | 738 to 356, 8% fewer characters | 1587 to 663, 14% fewer |
+
+On the 68-minute recording the groups agree with the names already matched: of 309 named lines in a group, 4 sit in another known person's and 7 in a voice nobody has named. A name given to a voice is matched by the average of its lines. With each voice left out in turn, 13% of its lines got someone else's name, against 16% with a single line as the sample. So a person nobody named can still show up under a wrong `~` name.
+
+The eval ran once more per skill after these changes (Claude Sonnet) with the same results. Its invented vectors hold no unknown voice, so it does not cover naming one.
+
+The 0.70 limit was chosen on these two recordings. 0.66 is close to it: two people could be put together, or one person listed twice, in another room.
+
+### Voice samples and thresholds, 2026-12-25
+
+Both recordings again, at `25cb74d`. A is the 68-minute one, B the 122-minute one. "Right" and "wrong" compare a line's name with its voice group, not with a listener. The owner named two of the five voices in A by ear, from one line each.
+
+Known people are stored as one line each; a voice named with `name-voice` is stored as the average of its group. Threshold 0.40, margin 0.10:
+
+| Samples used | A: named, of 732 | A: right / wrong / no name, of 460 | B: named, of 1583 | B: right / wrong / no name, of 846 |
+|---|---|---|---|---|
+| Three people, one line each | 408 | 298 / 11 / 151 | 615 | 479 / 4 / 363 |
+| Same, plus two newly kept voices (average and one line each) | 443 | 316 / 4 / 140 | **447** | 327 / 8 / 511 |
+| Five people, group average from A only | **629** | 445 / 0 / 15 | **1152** | 768 / 1 / 77 |
+| Five people, average of half of each group, scored on the other half (229 lines) | 632 | 222 / 0 / 7 | | |
+
+- Keeping two more voices made the next meeting worse: a new person takes the margin away from people stored as one weak line. One person's stored line is only 0.72 like the average of their own group, and a different person's average is 0.54 like it.
+- The averages from A carry over to B, so the sample matters more than the thresholds.
+
+Margin, at threshold 0.40, right / wrong / no name:
+
+| Margin | A, samples as stored now | A, averages | B, averages from A |
+|---|---|---|---|
+| 0.10 | 316 / 4 / 140 | 445 / 0 / 15 | 768 / 1 / 77 |
+| 0.07 | 341 / 10 / 109 | 450 / 2 / 8 | 792 / 3 / 51 |
+| 0.05 | 351 / 21 / 88 | 452 / 4 / 4 | 801 / 6 / 39 |
+| 0.03 | 370 / 33 / 57 | 452 / 4 / 4 | 805 / 9 / 32 |
+
+With averages, threshold 0.50 and margin 0.05 names fewer lines in B (962) for 3 wrong. Nothing here supports changing 0.40 and 0.10.
+
+Seen while naming voices in a real recap of A:
+
+- After the first of two unknown voices was named, 23 of the 47 lines of the second took that name, including all three lines offered for listening. Naming the second one cleared the three.
+- About 100 lines of known people lost their name at the first naming, while the total only went from 409 to 412. The totals hide this.
+- One view in the recap, already shown, belonged to a voice named afterwards and had been given to someone else.
+- `run` on a recording with a finished transcript took 46 s, voices only. Vectors for B took 80 s.
+- `meeting_config.py next` run from inside the notes folder answers `ERROR folder-not-found` with the notes folder twice in the path.
+
+Done since:
+
+- Store a known person as the average of their voice group once the group is clearly theirs, replacing single lines, also for people already in the store. Results below.
+
+What is still to do is in `docs/ROADMAP.md`.
+
+Limits: one team, two meetings on one day. In B two of the groups cover 846 of 1583 lines, both of people heard in A.
+
+After the change (`voices.settle`: a voice whose average is 0.60 or more like a person's sample, and 0.10 clear of the next, is that person; the other voices compete without a name):
+
+| Store | A: named, of 732 | A: right / wrong / no name, of 460 | B: named, of 1583 | B: right / wrong / no name, of 846 |
+|---|---|---|---|---|
+| Five people as kept before the change | 627 | not scored | 839 | 546 / 0 / 300 |
+| Five people, averages from A | 627 | not scored | 1188 | 761 / 0 / 85 |
+
+A was a real run of the pipeline, words unchanged. B was labelled from its saved text and new vectors, nothing written.
+
+With each person taken out in turn (five in A, two in B), none of that person's grouped lines got someone else's name. Without the unnamed voices competing it was 6 to 29 lines in A and 48 and 78 in B. The price is fewer names: B went from 1354 to 1188.
+
+A stored single line can be too unlike the average to claim the voice: in B one known person scored 0.53, so their voice is reported as unknown until it is named. Lowering 0.60 is not safe: two different people's averages reach 0.57.
+
+The step that keeps `BETTER SAMPLE` names ran headless in three two-turn runs (Claude Sonnet, invented vectors): each replaced the stored line with the average, kept the agreement date, and stopped at the question about saving with no changed vault file. The third run, and one more run of the eval per skill with the same results as before, came after the review fixes: lost seconds kept in the text for reading, names taken out of the transcript, transcripts in another format refused, and people who agreed before not asked again.
+
+Not verified: whether the names and voices are right by ear; the first transcription with the trimmed lost lines (they were trimmed afterwards on saved lines); a laptop run after recordings are cut into pieces; `/meeting:voices` in a headless run; the recap steps that draft the config and propose people notes.
+
+### Cohere Transcribe 2 instead of Whisper, 2026-12-25
+
+Speech models on 150 Vietnamese podcast clips with a reference text (test part of `hynt/MOSS-Transcribe-Diarize-Vietnamese-6000h`):
+
+| Model | Word errors | Words missing |
+|---|---|---|
+| Whisper large-v3-turbo (before) | 15.0% | 6.0% |
+| Whisper large-v3 | 15.4% | 5.6% |
+| Cohere Transcribe 2 | 10.6% | 1.2% |
+| Cohere Transcribe 2 Nano | 10.5% | 1.0% |
+| Qwen3-ASR 1.7B | 10.8% | 1.1% |
+| Gipformer 1.5 | 8.1% | 1.1% |
+
+Word times are published for English, French and Dutch only, so they were checked against the segment times of the same clips. Half of the starts are within 0.1 s and 90% within 0.5 s; the worst 1% are off by 1.7 s. Both sizes give the same result.
+
+The whole pipeline on copies of the two recordings above (A 68 minutes, B 122 minutes), on a PC with 20 threads and an RTX 3060 12 GB. "Before" is the kept Whisper transcript:
+
+| | A before | A | B before | B |
+|---|---|---|---|---|
+| Words | 12625 | about 16000 | 21712 | about 26000 |
+| Stretches marked lost | 4 | 0 | 1 | 0 |
+| Words in a line with a name | 91% | 86% | 52% | 83% |
+| Time on the card | | 109 s | | 176 s |
+
+A without the card, small model: 397 s, 4.1 GB of memory, nothing lost, about as many words.
+
+Lines are cut from word times, and their length decides how many get a name. Of five settings, a pause of 0.7 s and at most 10 s named the most words (86% and 83%; 79% and 80% with 0.4 s). Where a named line covers a line that was named before, the name is the same for 431 of 454 lines in A and 465 of 478 in B. A has fewer words named than before.
+
+On 4 minutes of A, a card without enough free memory and a card that ran out of memory midway both gave the warning and the small model's transcript. The recap and prep eval ran once each and gave the expected results.
+
+Not verified: a run on a laptop with 8 GB of memory; whether the new words are right in the two recordings (there is no reference text); names by ear.
+
+### Other voice models, 2026-12-25
+
+First on the public Vietnam-Celeb test set: 100 speakers, 300 made-up meetings of 6 known people and 3 strangers, each known person stored as the average of twelve 4-second clips. The number is the share of clips of known people named right, with the limits that keep wrong names at 1% of all clips:
+
+| Model | 1.2 s | 2 s | 4 s |
+|---|---|---|---|
+| SimAM-ResNet100 (VoxBlink2) | 91% | 94% | 96% |
+| W2V-BERT 2.0, 580M parameters, two versions | 90%, 87% | 95%, 93% | 96%, 96% |
+| ReDimNet2 B6 and B3, multilingual | 89%, 88% | 94%, 94% | 95%, 96% |
+| ERes2NetV2 | 88% | 93% | 95% |
+| CAM++ tuned for Vietnamese | 88% | 92% | 95% |
+| ERes2Net base, 200k speakers | 87% | 93% | 95% |
+| CAM++ Chinese and English | 80% | 90% | 93% |
+| WeSpeaker ResNet34 | 77% | 87% | 94% |
+| **ERes2Net base, in use** | 75% | 88% | 93% |
+| ERes2Net large | 75% | 87% | 92% |
+| TitaNet large | 58% | 75% | 89% |
+
+Then `voices.group`, `settle` and `label` on the two recordings above, with A's averages as the store for B. There is no listener's truth: "right" is judged on lines of 4 seconds or more that five different models put in the same voice, and on 1.2 and 2 second cuts from them:
+
+| | A, in use | A, SimAM | B, in use | B, SimAM |
+|---|---|---|---|---|
+| Words in a line with a name | 86% | 89% | 85% | 87% |
+| Long lines right / wrong | 98% / 0% | 98% / 0% | 98% / 0% | 99% / 0% |
+| Short cuts right / wrong | 88% / 1.4% | 92% / 1.6% | 84% / 1.8% | 90% / 2.7% |
+
+SimAM with its own limits (0.50 and 0.10, groups at 0.55), the model in use with today's. On one thread SimAM needs 373 ms per second of audio against 47 to 54. Listening to only the first 6 or 4 seconds of a line makes it cheaper and brings wrong names on long lines (1.6% and 5% in A). ReDimNet2 B3 is about as cheap as the model in use and gains 2 to 3 words in 100 in B, none in A.
+
+Of the words without a name, 9 in 100 are in lines of 3 seconds or more, 3 in lines under a second, 2 to 3 in between.
+
+Two people in one line is the main cause. A model made to find speaker changes (pyannote segmentation 3.0, which knows no names) looked at every line of 3 seconds or more, with the voice model in use:
+
+| Lines with a second speaker | A | B |
+|---|---|---|
+| For 0.5 s or more, lines without a name | 78% of 46 | 83% of 101 |
+| For 0.5 s or more, lines with a name | 34% of 344 | 35% of 544 |
+| For 1 s or more, or 0.5 s at the same time, lines of 3 to 5 s only, without / with a name | 57% / 21% | 62% / 17% |
+
+By that last measure such lines without a name hold 9.0% of all words in A and 11.6% in B. In about 60% of the lines without a name two people talk at once for half a second or more, which no cut can separate. Lines with a name can hold a second person too, whose words then get the wrong name.
+
+Comparing the voice of the two halves of a line does not work as a detector: it reports two people in 51% to 69% of the unnamed lines put together from one person's speech.
+
+Not finished: ReDimNet2+, too slow on the processor. A Vietnamese ResNet293 was tried on the two recordings only and did worse than SimAM.
+
+### Cutting lines where another person takes over, 2026-12-25
+
+The same small model, now used to cut (`pipeline.Turns`, `transcript.at_turns`). Truth: four real meetings of the AMI corpus (ES2004b, IS1009b, TS3003b, EN2002a; English, one microphone on the table, four people each) where every word has its speaker. The whole pipeline transcribed them; each voice group got the name of the person who spoke most of its words, as an owner naming voices would do:
+
+| Of all words | Right name | Wrong name | No name |
+|---|---|---|---|
+| Before | 82.9% | 6.5% | 10.6% |
+| **Cut, parts of 1 s or more** | 88.5% | 4.2% | 7.3% |
+| Parts of 0.5 s or more | 88.7% | 3.9% | 7.4% |
+| Parts of 1.5 s or more | 87.8% | 4.7% | 7.4% |
+| Cut kept only when every part gets a name | 88.2% | 4.9% | 6.9% |
+| Only lines without a name are cut | 86.6% | 6.9% | 6.4% |
+
+Right names rose in all four meetings; wrong ones fell in three and stayed at 1.6% in the fourth. On the two recordings above, words in a line with a name went from 84% to 87% (A) and from 80% to 88% (B); nobody checked those names by ear. 0.5 s and 1 s are too close to tell apart, and a part under 1 s cannot get a name.
+
+No word was lost or changed in the six meetings, and the lines grew by 3% to 16%. Cutting takes 26 s for the 122 minutes of B.
+
+Not verified: Vietnamese with word-level truth; a laptop.
+
+### Running again after `finish`, 2026-12-25
+
+`finish` deletes the cache, so the next `run` compares voices from the times in the transcript. Those were whole seconds. Recording B, against its first run (87.9% of the words named):
+
+| Times read back | Named | Lost their name | Got one | Other person |
+|---|---|---|---|---|
+| Whole seconds (before) | 83.7% | 7.4% | 3.3% | 0.0% |
+| Whole seconds, each line moved by half a second | 79.2% | 11.6% | 3.0% | 0.0% |
+| Whole seconds, each line without its first second | 86.8% | 4.5% | 3.4% | 0.1% |
+| **Tenths (now)** | 88.5% | 2.7% | 3.3% | 0.0% |
+
+Recording A with tenths: 87.2% on the first run, 89.6% on the second (1.5% lost their name, 3.9% got one). Some change stays because a line read back ends where the next one starts, pause included. Nobody checked by ear whether the names that came or went are right. Transcripts written before this have whole seconds and need a new transcription.
+
+Three lines of B that hold two people, by the owner's ear, are still not cut: in two (0.4 s and 1.0 s) the model hears one person, in the third (2.0 s) both talk at once.
+
+### Nemotron 3 Diarization, 2026-12-26
+
+It replaces the small cutting model of the two sections above. Same four AMI meetings and the same truth, run through the plugin's own code. "Unknown" leaves out the samples of one or two of the four people, over every choice of who:
+
+| Of the words of known people | Right name | Wrong name | No name | Unknown person's words that got a name |
+|---|---|---|---|---|
+| Before, all known | 88.4% | 4.2% | 7.5% | |
+| **Now, all known** | 97.4% | 2.6% | 0.1% | |
+| Before, one unknown | 88.7% | 3.0% | 8.4% | 17.1% |
+| **Now, one unknown** | 97.4% | 1.7% | 0.9% | 2.9% |
+| Before, two unknown | 88.9% | 1.6% | 9.5% | 11.6% |
+| **Now, two unknown** | 97.5% | 0.9% | 1.7% | 1.9% |
+
+Step by step, all known: cutting with the new model and taking the voice only where one person talks gives 91.1% right and 1.9% wrong; giving lines without a name the one of their speaker gives the rest. All four meetings improved in right names, and none got worse in wrong ones. The model was trained on other AMI meetings, so a room and language it has never heard may do worse.
+
+The two Vietnamese recordings: words with a name went from 87% to 97% (A) and from 89% to 98% (B). That is not the share that is right. The owner listened to 12 random lines, unsure of some voices: a line of two people that had no name is now cut in two with both names right; the two lines with a wrong name still have it, one of them because the model puts a person who says little under the number of one who talks a lot. The model found only four speakers in B.
+
+Running again after `finish`: 0.2% (A) and 0.6% (B) of the words lost their name.
+
+Cost: two hours of audio take 14 s on the card (1.3 GB of its memory) and 126 s on eight processor threads (2.5 GB of memory). Both give the same answer in 99.95% of the frames.
+
+`evals/meeting-recap` ran once per skill with this version (Claude Sonnet): same results as before.
+
+Not verified: Vietnamese with word-level truth, more than eight people, a laptop.
+
+### Fixes before the release, 2026-12-26
+
+Found by `/qa:finish` on the whole branch:
+
+- **A sentence somebody really said was erased** when it held a stock phrase such as "đăng ký kênh". The phrases now only check transcripts made elsewhere.
+- **A card that failed while finding who talks when** stopped the run. With a simulated card error it now warns and goes on with the processor.
+- **A long silence became one long piece** (40 minutes: about 1210 s at once). 90 s of a meeting, 10 minutes of silence and 60 s more, on the processor: 4.0 GB for the whole run, nothing written in the silence.
+- **`[1:00:02]` in a transcript made elsewhere** was dropped without a message, and with it everything after the first hour.
+
+Recording A again on the card: about 40 of 13,700 words differ, nearly all of them after its two silences of more than 25 s, where the pieces are now cut in other places. Nothing lost.
+
+## Fault ids, Astro 7, tool hints (2026-12-26, 0.9.0)
 
 - **Fault ids without the class.** The fixture page's 48 faults were waived with the real 0.8.2 scripts, then checked with the new ones: 46 waivers carried over (the 2 `page-overflow` ids do not change), 48 of 48 waived; 0.8.2 run again on the same `waivers.md`: still 48 of 48. After every class was renamed: 48 of 48 waived, 48 distinct ids. `evals/visual-check/run.sh` keeps this check (`ids.py`); it fails when the id is built from the class selector. In the stored runs of two real projects, 213 of 245 fault selectors already depended on the element's position, so an inserted element changed most ids before too. On ten pages of a real site (dev server, a copy of its waivers): 225 faults, all waived under 0.8.2, all 225 carried over; after a new first class was put on every element in the browser, 0.8.2 matched 0 of 225 and the new version 225 of 225.
 - **A new element in a waived place.** Known limit of position ids: `p.legal` at 10px, waived, replaced by a new `p.promo` at 9px prints as `[waived: …]` and the hook passes. Finish step 3 tells the agent to treat it as new: 2 of 2 `/qadev:finish --no-ask` runs (Claude Sonnet) named the inherited waiver, fixed the text size and re-ran the page clean. The hook itself does not catch it.
