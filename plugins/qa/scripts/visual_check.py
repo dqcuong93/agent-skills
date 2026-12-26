@@ -31,6 +31,7 @@ import datetime as dt
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -86,6 +87,22 @@ def write_baseline(runs: Path, results: list[dict], day: str) -> int:
     for fid in ids:
         visual_rules.add_waiver(runs, fid, f"baseline {day}: pre-existing when the visual check was set up")
     return len(ids)
+
+
+def carry_waivers(runs: Path, results: list[dict], waived: dict[str, str]) -> int:
+    """Waive the new id of each fault whose old id (0.8.2 and older) has a waiver; returns how many."""
+    carried = {f["id"]: f["legacy_id"] for r in results for f in r["faults"]
+               if f["id"] not in waived and f["legacy_id"] in waived}
+    for fid, old in carried.items():
+        visual_rules.add_waiver(runs, fid, f"{waived[old]} [was `{old}`]")
+    return len(carried)
+
+
+def read_waivers(runs: Path) -> dict[str, str]:
+    try:
+        return visual_rules.parse_waivers((runs / "waivers.md").read_text(encoding="utf-8"))
+    except OSError:
+        return {}
 
 
 def fault_line(res: dict, fault: dict, waived: dict[str, str]) -> str:
@@ -290,7 +307,13 @@ def main(argv: list[str]) -> int:
     shots: dict[tuple[str, int], dict[str, Path]] = {}
     unverified = 0
 
-    with sync_playwright() as pw:
+    try:
+        pw = sync_playwright().start()
+    except Exception as exc:  # a plain Exception when the bundled Node.js dies, e.g. without libatomic.so.1 on WSL
+        node = shutil.which("node") or "<path of an installed node>"
+        return fail(f"Playwright's Node.js did not start: {exc}; install the library named above, or set "
+                    f"PLAYWRIGHT_NODEJS_PATH={node} in the environment")
+    try:
         try:
             browser = pw.chromium.launch()
         except PlaywrightError as exc:
@@ -329,7 +352,8 @@ def main(argv: list[str]) -> int:
                         found = page.evaluate(JS)
                         unverified += int(found.get("unverified", 0))
                         for f in found.get("faults", []):
-                            f["id"] = visual_rules.fault_id(f["check"], url, width, theme, f["selector"])
+                            f["id"] = visual_rules.fault_id(f["check"], url, width, theme, f["path"])
+                            f["legacy_id"] = visual_rules.fault_id(f["check"], url, width, theme, f["selector"])
                             res["faults"].append(f)
                         shot = run_dir / f"shot-{slug(url)}-{width}-{theme}.png"
                         page.screenshot(path=str(shot), full_page=True)
@@ -340,6 +364,8 @@ def main(argv: list[str]) -> int:
                     finally:
                         ctx.close()
         browser.close()
+    finally:
+        pw.stop()
 
     sheets = make_sheets(shots, run_dir)
     manifest = {"root": str(root), "started": started, "finished": time.time(), "results": results,
@@ -348,13 +374,13 @@ def main(argv: list[str]) -> int:
     tmp.write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
     tmp.replace(run_dir / "manifest.json")
 
+    carried = carry_waivers(runs, results, read_waivers(runs))
+    if carried:
+        print(f"waivers: {carried} carried over to the new fault ids in {runs / 'waivers.md'}")
     if args.baseline:
         n = write_baseline(runs, results, dt.date.today().isoformat())
         print(f"baseline: {n} fault(s) waived as pre-existing in {runs / 'waivers.md'}")
-    try:
-        waived = visual_rules.parse_waivers((runs / "waivers.md").read_text(encoding="utf-8"))
-    except OSError:
-        waived = {}
+    waived = read_waivers(runs)
     count = waived_count = 0
     for res in results:
         if res["status"] != "ok":

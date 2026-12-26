@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -108,6 +109,10 @@ class VisualRulesTests(unittest.TestCase):
         text = "- `a1b2c3d4e5` — pre-existing: footer\n`/account/` — auth server down\nnoise\n"
         self.assertEqual(self.m.parse_waivers(text),
                          {"a1b2c3d4e5": "pre-existing: footer", "/account/": "auth server down"})
+
+    def test_parse_waivers_drops_an_id_that_was_carried_over(self) -> None:
+        text = "`old` — footer\n`new` — footer [was `old`]\n"
+        self.assertEqual(self.m.parse_waivers(text), {"new": "footer"})
 
     def test_runs_root_in_worktree(self) -> None:
         main = self.tmp / "main"
@@ -314,6 +319,26 @@ class RunnerPureTests(unittest.TestCase):
             self.assertEqual(set(waived), {"a1", "a2"})
             self.assertTrue(all(r.startswith("baseline 2026-12-22: pre-existing") for r in waived.values()))
 
+    def carried(self, waivers: str, faults: list[tuple[str, str]]) -> tuple[int, dict[str, str]]:
+        """carry_waivers on one page whose faults are (id, legacy id); returns its count and the waivers after it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            (runs / "waivers.md").write_text(waivers)
+            res = result(faults=tuple(new for new, _ in faults))
+            for f, (_, legacy) in zip(res["faults"], faults, strict=True):
+                f["legacy_id"] = legacy
+            n = load_runner().carry_waivers(runs, [res], load_module().parse_waivers(waivers))
+            return n, load_module().parse_waivers((runs / "waivers.md").read_text())
+
+    def test_old_waiver_is_carried_to_the_new_id_once(self) -> None:
+        n, waived = self.carried("`old` — baseline 2026-12-22\n", [("new", "old"), ("other", "nope")])
+        self.assertEqual((n, waived), (1, {"new": "baseline 2026-12-22"}))
+        n, waived = self.carried("`old` — x\n`new` — x [was `old`]\n", [("moved", "old")])
+        self.assertEqual((n, waived), (0, {"new": "x"}))  # a carried id does not cover a second fault
+
+    def test_unchanged_id_is_not_carried(self) -> None:
+        self.assertEqual(self.carried("`same` — x\n", [("same", "same")]), (0, {"same": "x"}))
+
     def test_crop_box_stays_inside_the_image(self) -> None:
         crop = load_runner().crop_box
         self.assertEqual(crop({"x": 16, "y": 500, "w": 100, "h": 20}, 1440, 900), (0, 360, 400, 660))
@@ -373,6 +398,25 @@ class RunnerPureTests(unittest.TestCase):
         self.assertTrue(line.startswith("a1 contrast / 375 light p"), line)
         self.assertTrue(line.endswith("[waived: baseline]"), line)
         self.assertNotIn("waived", load_runner().fault_line(res, res["faults"][0], {}))
+
+    def test_driver_that_does_not_start_exits_2_with_the_fix(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(Path(tmp))
+            (root / ".claude").mkdir()
+            (root / ".claude" / "project-profile.md").write_text("## Visual\n\n- paths: `fe/`\n- base-url: file:///x/\n")
+            fake = Path(tmp) / "fake" / "playwright"
+            fake.mkdir(parents=True)
+            (fake / "__init__.py").write_text("")
+            (fake / "sync_api.py").write_text(
+                "class Error(Exception): pass\n"
+                "class sync_playwright:\n"
+                "    def start(self): raise Exception('Connection closed while reading from the driver')\n")
+            proc = subprocess.run([sys.executable, str(SCRIPT.parent / "visual_check.py"), "/"], cwd=root,
+                                  env={**os.environ, "PYTHONPATH": str(fake.parent)}, capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertIn("Connection closed", proc.stderr)
+            self.assertIn("PLAYWRIGHT_NODEJS_PATH", proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
 
     def test_command_never_syncs_the_project(self) -> None:
         root = SCRIPT.parent.parent.parent.parent

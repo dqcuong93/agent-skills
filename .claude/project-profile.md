@@ -26,7 +26,7 @@ review-after-days: 180
 - coverage-reports:
 - docs-check: `python3 scripts/check-plugin.py`
 - perf:
-- extra: `claude plugin validate . --strict`; `claude plugin validate ./plugins/qa --strict`; `evals/visual-check/run.sh` (after a change to visual_check.py or visual_checks.js)
+- extra: `claude plugin validate . --strict`; `claude plugin validate ./plugins/qa --strict`; `evals/visual-check/run.sh` (after a change to visual_check.py, visual_checks.js or visual_rules.py)
 
 ## Invariants
 
