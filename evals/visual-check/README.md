@@ -9,4 +9,6 @@ not install.
 evals/visual-check/run.sh
 ```
 
-Prints `eval: pass`, or each page/width/theme whose checks differ from `expected.json`.
+Prints `eval: pass`, or each page/width/theme whose checks differ from `expected.json`. Then `ids.py` writes waivers with the
+ids of 0.8.2, runs the page again, renames every class and runs it a third time: `eval ids: pass` twice means every waiver still counts
+and no two faults share an id.

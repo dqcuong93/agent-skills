@@ -510,6 +510,8 @@ By that last measure such lines without a name hold 9.0% of all words in A and 1
 
 Comparing the voice of the two halves of a line does not work as a detector: it reports two people in 51% to 69% of the unnamed lines put together from one person's speech.
 
+Not finished: ReDimNet2+, too slow on the processor. A Vietnamese ResNet293 was tried on the two recordings only and did worse than SimAM.
+
 ### Cutting lines where another person takes over, 2026-12-25
 
 The same small model, now used to cut (`pipeline.Turns`, `transcript.at_turns`). Truth: four real meetings of the AMI corpus (ES2004b, IS1009b, TS3003b, EN2002a; English, one microphone on the table, four people each) where every word has its speaker. The whole pipeline transcribed them; each voice group got the name of the person who spoke most of its words, as an owner naming voices would do:
@@ -544,8 +546,6 @@ Recording A with tenths: 87.2% on the first run, 89.6% on the second (1.5% lost 
 
 Three lines of B that hold two people, by the owner's ear, are still not cut: in two (0.4 s and 1.0 s) the model hears one person, in the third (2.0 s) both talk at once.
 
-Not finished: ReDimNet2+, too slow on the processor. A Vietnamese ResNet293 was tried on the two recordings only and did worse than SimAM.
-
 ### Nemotron 3 Diarization, 2026-12-26
 
 It replaces the small cutting model of the two sections above. Same four AMI meetings and the same truth, run through the plugin's own code. "Unknown" leaves out the samples of one or two of the four people, over every choice of who:
@@ -568,6 +568,15 @@ Running again after `finish`: 0.2% (A) and 0.6% (B) of the words lost their name
 Cost: two hours of audio take 14 s on the card (1.3 GB of its memory) and 126 s on eight processor threads (2.5 GB of memory). Both give the same answer in 99.95% of the frames.
 
 Not verified: Vietnamese with word-level truth, more than eight people, a laptop.
+
+## Fault ids, Astro 7, tool hints (2026-12-26, unreleased)
+
+- **Fault ids without the class.** The fixture page's 48 faults were waived with the real 0.8.2 scripts, then checked with the new ones: 46 waivers carried over (the 2 `page-overflow` ids do not change), 48 of 48 waived; 0.8.2 run again on the same `waivers.md`: still 48 of 48. After every class was renamed: 48 of 48 waived, 48 distinct ids. `evals/visual-check/run.sh` keeps this check (`ids.py`); it fails when the id is built from the class selector. In the stored runs of two real projects, 213 of 245 fault selectors already depended on the element's position, so an inserted element changed most ids before too. On ten pages of a real site (dev server, a copy of its waivers): 225 faults, all waived under 0.8.2, all 225 carried over; after a new first class was put on every element in the browser, 0.8.2 matched 0 of 225 and the new version 225 of 225.
+- **A new element in a waived place.** Known limit of position ids: `p.legal` at 10px, waived, replaced by a new `p.promo` at 9px prints as `[waived: …]` and the hook passes. Finish step 3 tells the agent to treat it as new: 2 of 2 `/qadev:finish --no-ask` runs (Claude Sonnet) named the inherited waiver, fixed the text size and re-ran the page clean. The hook itself does not catch it.
+- **`run.sh` and fonts.** On this machine `canvas.html` reports `lone-word` at 375, before the change as well: the fixture's text wraps with the local sans-serif font. The other pages match `expected.json`.
+- **Playwright's Node.js.** Without `libatomic.so.1` the driver died before the runner could print anything (a traceback, exit 1). Now exit 2 with the fix; the same for a wrong `PLAYWRIGHT_NODEJS_PATH`; with a right one the check runs.
+- **Astro 7 packs.** Written from the official v7 upgrade guide, the caching guide and the configuration reference. Built on astro 7.5.3 with @astrojs/node 11.2.2: the prerender warning (cookies and headers), no warning behind `Astro.isPrerendered`, the lost space between inline elements, the build error on an unclosed tag, and one visitor's cookie-dependent page served to another from `memoryCache()`, but not with `Vary: Cookie` set. `/qadev:review --no-ask` (Claude Sonnet) on a small site with three planted bugs: with the pack 2 of 2 runs found all three; 2 runs that did not load the pack found the cache and prerender bugs, not the lost space. Not reproduced: the Markdown, reserved-name and CSS-prefix items.
+- **Tools missing from PATH.** Claude Code started without nvm in its environment sees neither `node` nor `pnpm`, in the session, a fork and `sh -c`; `$SHELL -ic` finds them (zsh, nvm loaded in `.zshrc`). `/qadev:finish --no-ask` with `lint: pnpm lint`: with the hint 2 of 2 runs ran the lint, without it (one run) `not run (pnpm: command not found)`. `/qadev:review` got the same hint: 2 of 2 runs ran the lint. In these runs `pnpm` created `node_modules/` and a lockfile, which the agent removed. The `node_modules/.bin` fallback was not run.
 
 ## Still open
 

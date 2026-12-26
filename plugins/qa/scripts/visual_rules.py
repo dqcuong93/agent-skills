@@ -5,7 +5,8 @@ and the block decision the /qa:finish Stop hook makes.
 Used by `finish_gate.py` (the hook) and `visual_check.py` (the Playwright runner). Runs live in
 `<git common dir>/qa-visual/run-<timestamp>/manifest.json`, waivers in `<git common dir>/qa-visual/waivers.md`
 (one line per waiver: `` `<fault id or url>` — <reason> ``, appended by `visual_check.py --waive`, because
-Claude Code's Write tool refuses paths under `.git/`). The git common dir is the same for every
+Claude Code's Write tool refuses paths under `.git/`). A reason ending in `` [was `<old id>`] `` carries a waiver
+over from the ids of 0.8.2 and older, which changed with the element's class. The git common dir is the same for every
 worktree and for both processes whatever `TMPDIR` each one sees.
 
 A fault counts as fixed only when a later run re-checked the same url × width × theme and it is gone;
@@ -80,8 +81,9 @@ def parse_visual(profile_text: str) -> VisualConfig | None:
     return cfg
 
 
-def fault_id(check: str, url: str, width: int, theme: str, selector: str) -> str:
-    return hashlib.sha1(f"{check}|{url}|{width}|{theme}|{selector}".encode()).hexdigest()[:10]
+def fault_id(check: str, url: str, width: int, theme: str, where: str) -> str:
+    """`where` is the element's `path` from visual_checks.js (its `selector` gives the id of 0.8.2 and older)."""
+    return hashlib.sha1(f"{check}|{url}|{width}|{theme}|{where}".encode()).hexdigest()[:10]
 
 
 def runs_root(root: Path) -> Path | None:
@@ -100,17 +102,25 @@ def runs_root(root: Path) -> Path | None:
 
 
 def parse_waivers(text: str) -> dict[str, str]:
-    """`{id or url: reason}` from lines `` `<key>` — <reason> `` (a leading `- ` is allowed)."""
+    """`{id or url: reason}` from lines `` `<key>` — <reason> `` (a leading `- ` is allowed).
+
+    An old id that a later line carries over (`` [was `<old id>`] ``) is dropped: it must not waive a second fault.
+    """
     out: dict[str, str] = {}
+    carried: set[str] = set()
     for line in text.splitlines():
         m = re.match(r"\s*(?:-\s+)?`([^`]+)`(.*)$", line)
         if not m:
             continue
         parts = profile_rules.SEPARATOR.split(" " + m.group(2).strip(), maxsplit=1)
         reason = parts[1].strip() if len(parts) == 2 else ""
+        was = re.search(r"\s*\[was `([^`]+)`\]$", reason)
+        if was:
+            carried.add(was.group(1))
+            reason = reason[:was.start()]
         if reason:
             out[m.group(1).strip()] = reason
-    return out
+    return {key: reason for key, reason in out.items() if key not in carried}
 
 
 def add_waiver(runs: Path, key: str, reason: str) -> None:
