@@ -36,6 +36,7 @@ evals/finish-gate/                         eval: reviewer gate passes when the r
 evals/visual-check/                        local eval: one fault per check on a fixture page, none on its clean twin; waivers survive a class rename (ids.py)
 evals/dev_plugin.py                        renamed copy (qadev) of plugins/qa for headless runs
 docs/USAGE.md                              user guide (README links to it)
+docs/ROADMAP.md                            planned work and known debt (visual check waivers)
 docs/acceptance.md                         headless acceptance results and what is still unverified
 ```
 
@@ -79,6 +80,8 @@ The deterministic script (`plugins/qa/scripts/drift.py`) has unit tests: `python
 - Compare against the skill being replaced under identical model, tools, and prompt; run each at least twice.
 
 ## Open work (priority order)
+
+New items go to `docs/ROADMAP.md`; the list below is the older part.
 
 1. Update installs to `v0.8.2` with `claude plugin update qa@dqcuong93`. Tags `v0.3.0` and `v0.3.1` were pushed on earlier commits whose `plugin.json` says 0.2.0 and 0.3.0 and that lack the docs, perf, finish, and all work; do not move them. Wave 1 acceptance is in `docs/acceptance.md`.
 2. Remove the old in-repo QA skills from those projects once Cursor's handling of plugin skills is confirmed; repoint their `finish-change`, agent instructions, and AI docs to `/qa:review`.
