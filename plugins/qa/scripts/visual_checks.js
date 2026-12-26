@@ -1,5 +1,5 @@
 // In-page measurements of the visual check, evaluated by visual_check.py through Playwright.
-// Returns {faults: [{check, selector, box, text, value, threshold}], unverified}.
+// Returns {faults: [{check, selector, path, box, text, value, threshold}], unverified}.
 // Thresholds follow the design: contrast 4.5:1 (3:1 for large text), text >= 12px, targets >= 24x24 CSS px
 // unless a 24px circle around them touches no other target (WCAG 2.5.8), lone-word only for text blocks of at
 // most 80 characters. Text over an image, a gradient or another element painted under it is counted as
@@ -32,6 +32,18 @@
     }
     return steps.join(" > ");
   };
+  // Identity of a fault (visual_rules.fault_id): tags and positions, no class, so a class rename keeps the id.
+  // An element id anchors the path only when the page has it once; `selector` is for reading and for old waivers.
+  const path = (el) => {
+    const steps = [];
+    for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
+      const anchor = e.id && `#${CSS.escape(e.id)}`;
+      if (anchor && document.querySelectorAll(anchor).length === 1) { steps.unshift(anchor); break; }
+      const same = [...e.parentElement.children].filter((s) => s.tagName === e.tagName);
+      steps.unshift(`${e.tagName.toLowerCase()}:nth-of-type(${same.indexOf(e) + 1})`);
+    }
+    return steps.join(" > ");
+  };
   const box = (r) => ({ x: Math.round(r.left + scrollX), y: Math.round(r.top + scrollY), w: Math.round(r.width), h: Math.round(r.height) });
   // The text of a block, not its full width: the crop is centred on this box. No text = the element itself.
   const contentRect = (el) => {
@@ -41,7 +53,7 @@
     return r.width > 0 && r.height > 0 ? r : el.getBoundingClientRect();
   };
   const add = (check, el, value, threshold) => faults.push({
-    check, selector: selector(el), box: box(contentRect(el)),
+    check, selector: selector(el), path: path(el), box: box(contentRect(el)),
     text: (el.innerText || el.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 60),
     value, threshold,
   });
@@ -135,7 +147,7 @@
   };
 
   const sw = document.documentElement.scrollWidth;
-  if (sw > vw + 1) faults.push({ check: "page-overflow", selector: "html", box: { x: 0, y: 0, w: sw, h: 0 }, text: "", value: sw, threshold: vw });
+  if (sw > vw + 1) faults.push({ check: "page-overflow", selector: "html", path: "html", box: { x: 0, y: 0, w: sw, h: 0 }, text: "", value: sw, threshold: vw });
 
   // Targets first: the 24px spacing exception compares each small target with all the others.
   const targets = [];
