@@ -569,6 +569,20 @@ Cost: two hours of audio take 14 s on the card (1.3 GB of its memory) and 126 s 
 
 Not verified: Vietnamese with word-level truth, more than eight people, a laptop.
 
+### Names checked by ear, 2026-12-27
+
+The owner listened to 40 random clips of recordings A and B, 1 to 10 s each, without seeing the plugin's guess. One could not be told; the other 39 are scored by time against the transcripts of before Nemotron 3 and of now:
+
+| Clips | Before | Now |
+|---|---|---|
+| Every person right | 22 | 30 |
+| One name right, a second person missed or named differently | 7 | 4 |
+| Wrong name | 3 | 3 |
+| No name, and the owner could name them | 6 | 1 |
+| No name, and it is nobody with a known voice | 1 | 1 |
+
+Of the 37 clips that have a name now, 30 are fully right (81%) and 3 have a wrong name (8%). The same three were wrong before: the new model finds more changes of speaker but corrected none of these. This is far below the 97% on AMI, but the two do not compare directly: a clip counts as wrong for one short remark, and the sample is small. The owner was unsure of some voices, so the ear is not a perfect reference either: one clip first scored as wrong was played again line by line, and its main line had the right name. The other wrong ones were not played again.
+
 ### Fixes before the release, 2026-12-26
 
 Found by `/qa:finish` on the whole branch:
