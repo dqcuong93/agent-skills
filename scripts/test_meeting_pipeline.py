@@ -341,6 +341,22 @@ class HeardTest(unittest.TestCase):
         said = pipeline.tr.Line(0, 7, "bên marketing đã đăng ký kênh bán hàng mới cho kho")
         self.assertEqual(self.listen(said), ([said], 1))
 
+    def test_a_piece_the_model_got_stuck_on_is_heard_again(self):
+        stuck = pipeline.tr.Line(2, 5, "đúng rồi " * 20)
+        lines, calls = self.listen(pipeline.tr.Line(0, 2, "xong rồi"), stuck)
+        self.assertEqual(([line.lost for line in lines], calls), ([False, True], 5))
+
+    def test_hearing_again_keeps_to_the_window(self):
+        spans, window = [(1.0, 9.0)], (2.0, 8.0)
+        model = mock.Mock(samples=range(20 * pipeline.RATE), language="vi", torch=mock.MagicMock())
+        model.processor.apply_transcription_request.return_value.to.return_value = {"attention_mask": None}
+        model.processor.align_word_timestamps.return_value = [None]
+        model.talking.cut = lambda words: [words]
+        words = [(1.0, 1.9, "trước"), (2.1, 7.0, "câu"), (8.1, 8.9, "sau")]
+        with mock.patch.object(pipeline, "timed_words", return_value=words):
+            self.assertEqual([line.text for line in pipeline.Recognizer.listen(model, spans)], ["trước câu", "sau"])
+            self.assertEqual([line.text for line in pipeline.Recognizer.listen(model, spans, window)], ["câu"])
+
 
 class TimedWordsTest(unittest.TestCase):
     def test_times_are_in_the_recording_and_a_word_without_one_is_kept(self):

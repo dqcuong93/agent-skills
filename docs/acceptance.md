@@ -594,6 +594,27 @@ Found by `/qa:finish` on the whole branch:
 
 Recording A again on the card: about 40 of 13,700 words differ, nearly all of them after its two silences of more than 25 s, where the pieces are now cut in other places. Nothing lost.
 
+### A stuck model, and a laptop, 2026-12-28
+
+Three real recordings (46, 68 and 122 minutes, Vietnamese, large model on the card) each had one passage of about 25 to 35 seconds where the model wrote one phrase until its answer was full: "đúng rồi", "cái" and "ừ", more than 40 times in a row. `DONE` said `lost=0` and nothing pointed at it.
+
+- **Limit of 20 in a row.** The first try, 10, erased a real "khoan khoan khoan…" said ten times. At 20 the three passages are found and nothing else in the three transcripts.
+- **What gets the model out**, for the same passage heard with more or less sound around it:
+
+| Seconds added on each side | 0 | 1 | 4 | -3 |
+|---|---|---|---|---|
+| Recording 1 | stuck | whole | whole | edges missing |
+| Recording 2 | stuck | whole | empty | edges missing |
+| Recording 3 | stuck | whole | stuck | edges missing |
+
+So 1 second was added to `RETRY_PADDING`. It was picked on the recordings it is reported on.
+
+- **Retries now give only the words of their window.** Before, whole lines were kept or dropped by their middle, so a wider retry repeated a sentence of its neighbour or lost one.
+
+Laptop, Core i7-1185G7 (8 threads), 7.6 GB of memory given to WSL, no card, plugged in, version 0.1.0: 46 minutes of meeting in 12.5 minutes, 2.7 GB of memory still free at the worst moment, nothing lost. The same recording takes 1.6 minutes on an RTX 3060. The two transcripts share 90% of their words; without a reference that says nothing about which is right. The small model did not get stuck in that passage. The first install failed after 1.3 GB of downloads because Debian's `python3-venv` and `uv` were both missing; the virtualenv is now made first.
+
+Not verified: the recovered words by ear; the laptop on battery; an hour or more on the laptop; the new install order on a machine without `python3-venv` (unit test only).
+
 ## Fault ids, Astro 7, tool hints (2026-12-26, 0.9.0)
 
 - **Fault ids without the class.** The fixture page's 48 faults were waived with the real 0.8.2 scripts, then checked with the new ones: 46 waivers carried over (the 2 `page-overflow` ids do not change), 48 of 48 waived; 0.8.2 run again on the same `waivers.md`: still 48 of 48. After every class was renamed: 48 of 48 waived, 48 distinct ids. `evals/visual-check/run.sh` keeps this check (`ids.py`); it fails when the id is built from the class selector. In the stored runs of two real projects, 213 of 245 fault selectors already depended on the element's position, so an inserted element changed most ids before too. On ten pages of a real site (dev server, a copy of its waivers): 225 faults, all waived under 0.8.2, all 225 carried over; after a new first class was put on every element in the browser, 0.8.2 matched 0 of 225 and the new version 225 of 225.

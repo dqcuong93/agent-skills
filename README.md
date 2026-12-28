@@ -19,7 +19,7 @@ Editable source of the diagram: [`docs/architecture.excalidraw`](docs/architectu
 | `qa` | `/qa:review`, `/qa:finish`, `/qa:perf`, `/qa:init-profile` |
 | `meeting` | `/meeting:recap`, `/meeting:prep`, `/meeting:voices` |
 
-`meeting` turns a recording into a one-page recap and past recaps into a briefing. Audio stays on your machine; names, folders and glossary come from a private config note. Not tried on a laptop yet. Guide: [`docs/MEETING.md`](docs/MEETING.md). The rest of this page is about `qa`.
+`meeting` turns a recording into a one-page recap and past recaps into a briefing. Audio stays on your machine; names, folders and glossary come from a private config note. It runs on a laptop without a graphics card too. Guide: [`docs/MEETING.md`](docs/MEETING.md). The rest of this page is about `qa`.
 
 Layers: `backend`, `frontend`, `infra`, `docs`. Stack packs: `python`, `django`, `sqlalchemy`, `fastapi`, `pyqt`, `vue`, `inertia`, `astro`, `tailwind`, `docker`, `caddy`, `mkdocs`. Desktop Qt UIs (`pyqt`) are reviewed as `backend`.
 

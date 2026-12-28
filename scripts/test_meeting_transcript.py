@@ -75,6 +75,12 @@ class AtPausesTest(unittest.TestCase):
         self.assertEqual(tr.at_pauses([]), [])
 
 
+class WithinTest(unittest.TestCase):
+    def test_a_wider_attempt_gives_only_the_words_of_the_window(self):
+        words = [(3.0, 4.0, "trước"), (4.8, 5.4, "câu"), (5.4, 9.0, "thật"), (9.0, 9.8, "nữa"), (9.8, 11.0, "sau")]
+        self.assertEqual([word for _, _, word in tr.within(words, (5.0, 10.0))], ["câu", "thật", "nữa"])
+
+
 class AtTurnsTest(unittest.TestCase):
     A, B, C = [0.9, 0.0, 0.1], [0.1, 0.9, 0.0], [0.0, 0.1, 0.9]
 
@@ -147,6 +153,17 @@ class FindLostTest(unittest.TestCase):
     def test_short_agreement_repeated_is_real(self):
         lines = [Line(i * 2, i * 2 + 2, "Đúng rồi") for i in range(5)]
         self.assertEqual(tr.find_lost(lines, [(0, 10)], PHRASES), [])
+
+    def test_a_phrase_said_over_and_over_is_the_model_stuck(self):
+        said = [Line(0, 9, "khoan " * 12 + "mình làm tiếp"), Line(9, 12, "xong nhé")]
+        self.assertEqual(tr.find_lost(said, [(0, 12)], PHRASES), [])
+        stuck = [Line(0, 9, "ông làm " + "đúng rồi " * 20), Line(9, 12, "xong nhé")]
+        self.assertEqual(tr.find_lost(stuck, [(0, 12)], PHRASES), [(0, 9)])
+
+    def test_all_the_model_heard_at_once_is_heard_again_when_it_got_stuck(self):
+        lines = [Line(0, 20, "trước"), Line(20, 25, "ông làm đúng rồi"), Line(25, 30, "đúng rồi " * 12 + "đúng"),
+                 Line(30, 34, "rồi " + "đúng rồi " * 9), Line(34, 40, "cái gì cái đấy"), Line(40, 60, "sau")]
+        self.assertEqual(tr.find_lost(lines, [(0, 60)], PHRASES, [(0, 20), (20, 40), (40, 60)]), [(20, 40)])
 
     def test_few_words_over_a_lot_of_speech(self):
         lines = [Line(0, 30, "ừ để anh xem")]
@@ -242,8 +259,14 @@ class MergeRetryTest(unittest.TestCase):
         out = self.merge([self.bad, self.bad, []])
         self.assertEqual([(x.start, x.end, x.lost) for x in out[1:-1]], [(5, 35, True)])
 
+    def test_an_attempt_that_got_stuck_too_is_not_a_good_one(self):
+        stuck = [Line(5, 15, "câu thật " + "đúng rồi " * 12), Line(15, 34, "đúng rồi " * 12)]
+        out = self.merge([stuck, [Line(5, 20, "câu thật"), Line(20, 34, "câu nữa")]])
+        self.assertEqual([x.text for x in out], ["trước", "câu thật", "câu nữa", "sau"])
+        self.assertEqual([x.lost for x in self.merge([stuck] * 3)], [False, True, False])
+
     def test_neighbours_heard_by_a_wider_attempt_are_dropped(self):
-        real = " ".join(["câu thật"] * 15)
+        real = " ".join(f"câu {number}" for number in range(15))
         out = self.merge([[Line(1, 5, "trước"), Line(5, 34, real), Line(35, 39, "sau")]])
         self.assertEqual([x.text for x in out], ["trước", real, "sau"])
 

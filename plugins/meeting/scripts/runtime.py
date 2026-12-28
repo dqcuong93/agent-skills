@@ -173,14 +173,14 @@ def make_venv(kind: str) -> None:
 def install() -> None:
     HOME.mkdir(parents=True, exist_ok=True)
     state = status()
+    if state["packages"] == "missing":  # first: it can fail for want of a system package, before any big download
+        make_venv("gpu" if state["gpu"] else "cpu")
     if state["voice"] == "missing":
         fetch(VOICE_URL, voice_model(), VOICE_SHA256)
     for name, model in MODELS.items():
         if state.get(name) == "missing":
             for file in model.files:
                 fetch(model.url + file, model_dir(name) / file, model.sha256 if file == "model.safetensors" else None)
-    if state["packages"] == "missing":
-        make_venv("gpu" if state["gpu"] else "cpu")
 
 
 def main() -> int:

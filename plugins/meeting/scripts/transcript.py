@@ -20,6 +20,7 @@ NO_SPEECH = "(no speech found)"
 LINE = re.compile(r"\[(?:(\d+):)?(\d+):(\d\d(?:\.\d)?)\] (?:\(lost: (\d+) s\)|(?:([~@])([^:]+): |\?: )?(.*))$")
 
 REPEATS, REPEAT_WORDS = 3, 6  # a sentence this long, said this often, is invented
+LOOPS, LOOP_WORDS = 20, 8  # a phrase of up to this many words, this often in a row, is a stuck model; people reach 10
 SPARSE_WORDS, SPARSE_SPEECH = 20, 25.0  # this few words over this many seconds of speech
 UNCOVERED_SPEECH = 10.0
 WORD_SECONDS = 0.5  # how long the few words of a sparse line are taken to last
@@ -56,6 +57,10 @@ def at_pauses(words: list[Word]) -> list[list[Word]]:
             lines.append([word])
             ended = word[1]
     return lines
+
+
+def within(words: list[Word], window: Span) -> list[Word]:
+    return [word for word in words if window[0] <= (word[0] + word[1]) / 2 <= window[1]]
 
 
 def at_turns(words: list[Word], talking: list[list[float]]) -> list[list[Word]]:
@@ -202,6 +207,20 @@ def _invented(line: Line, phrases: re.Pattern[str], stuck: set[str]) -> bool:
     return not line.lost and bool(phrases.search(line.text) or _sentence(line) in stuck)
 
 
+def _looping(lines: list[Line]) -> list[Line]:
+    """The lines with a phrase said over and over in a row, also when the lines were cut in the middle of it."""
+    words = [(word, at) for at, line in enumerate(lines) for word in _words(line.text)]
+    found: set[int] = set()
+    for size in range(1, LOOP_WORDS + 1):
+        same = 0
+        for at in range(size, len(words)):
+            same = same + 1 if words[at][0] == words[at - size][0] else 0
+            if same >= size * (LOOPS - 1):
+                inside = Counter(line for _, line in words[at - same - size + 1:at + 1])
+                found.update(line for line, count in inside.items() if count >= max(2, size))  # not one shared word
+    return [lines[at] for at in sorted(found)]
+
+
 def _speech_in(speech: list[Span], start: float, end: float) -> list[Span]:
     return [(max(s, start), min(e, end)) for s, e in speech if min(e, end) > max(s, start)]
 
@@ -255,10 +274,18 @@ def _short(window: Span, speech: list[Span]) -> list[Span]:
     return parts
 
 
-def find_lost(lines: list[Line], speech: list[Span], phrases: re.Pattern[str]) -> list[Span]:
-    """Windows to transcribe again: invented text, too few words for the speech, speech with no text."""
+def find_lost(
+    lines: list[Line], speech: list[Span], phrases: re.Pattern[str], heard: list[Span] | None = None,
+) -> list[Span]:
+    """Windows to transcribe again: invented text, too few words for the speech, speech with no text.
+
+    `heard` is what the model heard at once. Where it got stuck all of that is suspect, not only the lines that repeat.
+    """
     stuck = repeated(lines)
     windows = [(line.start, line.end) for line in lines if _invented(line, phrases, stuck) or _sparse(line, speech)]
+    for line in _looping(lines):
+        middle = (line.start + line.end) / 2
+        windows.append(next((span for span in heard or [] if span[0] <= middle <= span[1]), (line.start, line.end)))
     windows += [part for window in _uncovered(lines, speech) for part in _short(window, speech)]
     merged: list[Span] = []
     for start, end in sorted(set(windows)):
@@ -271,9 +298,9 @@ def find_lost(lines: list[Line], speech: list[Span], phrases: re.Pattern[str]) -
 
 def _mark_lost(lines: list[Line], speech: list[Span], phrases: re.Pattern[str], stuck: set[str]) -> list[Line]:
     """These lines with a lost line wherever the text is invented or speech has no text."""
-    out = []
+    out, looping = [], _looping(lines)
     for line in lines:
-        if _invented(line, phrases, stuck):
+        if _invented(line, phrases, stuck) or line in looping:
             out.append(replace(line, text="", lost=True))
         elif _sparse(line, speech):  # the words are real, what was said after them is missing
             cut = line.start + max(1.0, len(_words(line.text)) * WORD_SECONDS)

@@ -36,7 +36,7 @@ from meeting_config import HOME  # noqa: E402
 
 RATE = 16000
 THREADS = min(8, max(4, (os.cpu_count() or 4) // 2))
-RETRY_PADDING = (0, 4, -3)  # seconds added on both sides of a lost window, tried in this order
+RETRY_PADDING = (0, 1, 4, -3)  # seconds added on both sides of a lost window, tried in this order
 GPU_FREE = 6.0  # GB of the card the large model needs, with some room
 SPEAKERS_FREE = 2.0  # and the model that tells speakers apart
 LONGEST_ANSWER = 445  # tokens for one piece; speech never fills it, a model stuck in a loop would
@@ -154,7 +154,8 @@ class Recognizer:
             dtype=torch.float16 if name == "large" else torch.float32,
         ).eval()
 
-    def listen(self, spans: list[tr.Span]) -> list[tr.Line]:
+    def listen(self, spans: list[tr.Span], window: tr.Span = (0.0, float("inf"))) -> list[tr.Line]:
+        """The lines heard in these spans, without the words outside the window."""
         audio = [self.samples[int(start * RATE):int(end * RATE)] for start, end in spans]
         inputs = self.processor.apply_transcription_request(audio, language=self.language)
         inputs = inputs.to(self.model.device, dtype=self.model.dtype)
@@ -165,7 +166,7 @@ class Recognizer:
             inputs["attention_mask"], language=self.language, audio_chunk_index=inputs.get("audio_chunk_index"),
         )
         return [tr.line_of(part) for span, found in zip(spans, timed, strict=True)
-                for words in tr.at_pauses(timed_words(found, span)) for part in self.talking.cut(words)]
+                for words in tr.at_pauses(tr.within(timed_words(found, span), window)) for part in self.talking.cut(words)]
 
 
 class Talking:
@@ -272,7 +273,7 @@ def listen_to_all(samples, language: str, name: str, talking: Talking) -> list[t
         if (heard := batch[-1][1]) - reported >= 300:
             reported = heard
             print(f"transcribed {heard / 60:.0f} of {total / 60:.0f} min in {(time.time() - began) / 60:.1f} min", flush=True)
-    windows, stuck = tr.find_lost(lines, speech, phrases), tr.repeated(lines)
+    windows, stuck = tr.find_lost(lines, speech, phrases, spans), tr.repeated(lines)
     for number, window in enumerate(windows, 1):
         print(f"listening again {number} of {len(windows)}", flush=True)
         attempts = []
@@ -280,7 +281,7 @@ def listen_to_all(samples, language: str, name: str, talking: Talking) -> list[t
             start, end = max(0.0, window[0] - padding), min(total, window[1] + padding)
             if end - start < 1:
                 continue
-            attempts.append(recognizer.listen([(start, end)]))
+            attempts.append(recognizer.listen([(start, end)], window))
             if not any(line.lost for line in tr.merge_retry([], window, attempts[-1:], speech, phrases, stuck)):
                 break
         lines = tr.merge_retry(lines, window, attempts, speech, phrases, stuck)
