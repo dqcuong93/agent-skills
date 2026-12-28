@@ -4,7 +4,7 @@ Planned work and known debt, in order. Older open items are still in `CLAUDE.md`
 
 ## Meeting
 
-- [ ] **Run it on a laptop** with 8 GB of memory and no card: install, one short recording, then an hour. Never done.
+- [ ] Run an hour or more on a laptop without a card. 46 minutes went well.
 - [ ] Offer all unknown voices before trusting any new name, and check every name in the recap against the refreshed transcript after naming.
 - [ ] Say which recording the listening times belong to. With two recordings on one day the owner had to ask.
 - [ ] Ask about agreement once for the whole group, and not again for people of the same meetings.

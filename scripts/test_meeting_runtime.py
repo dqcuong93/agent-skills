@@ -63,6 +63,12 @@ class RuntimeTest(unittest.TestCase):
             runtime.install()
         self.assertEqual(self.made, ["cpu"])
 
+    def test_nothing_is_downloaded_when_the_virtualenv_cannot_be_made(self):
+        self.patch(make_venv=mock.Mock(side_effect=runtime.InstallError("needs uv")))
+        with (mock.patch.object(runtime, "fetch") as fetch, self.assertRaises(runtime.InstallError)):
+            runtime.install()
+        fetch.assert_not_called()
+
     def test_a_card_adds_the_large_model_and_keeps_the_small_one_to_fall_back_on(self):
         self.patch(gpu=lambda: True)
         runtime.install()
