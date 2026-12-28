@@ -611,7 +611,7 @@ So 1 second was added to `RETRY_PADDING`. It was picked on the recordings it is 
 
 - **Retries now give only the words of their window.** Before, whole lines were kept or dropped by their middle, so a wider retry repeated a sentence of its neighbour or lost one.
 
-Laptop, Core i7-1185G7 (8 threads), 7.6 GB of memory given to WSL, no card, plugged in, version 0.1.0: 46 minutes of meeting in 12.5 minutes, 2.7 GB of memory still free at the worst moment, nothing lost. The same recording takes 1.6 minutes on an RTX 3060. The two transcripts share 90% of their words; without a reference that says nothing about which is right. The small model did not get stuck in that passage. The first install failed after 1.3 GB of downloads because Debian's `python3-venv` and `uv` were both missing; the virtualenv is now made first.
+Laptop, Core i7-1185G7 (8 threads), 7.6 GB of memory given to WSL, no card, plugged in, version 0.1.0: 46 minutes of meeting in 12.5 minutes, 2.7 GB of memory still free at the worst moment, nothing lost. The same recording takes 1.6 minutes on an RTX 3060. The two transcripts share 90% of their words; without a reference that says nothing about which is right. The small model did not get stuck in that passage. The first install failed after 1.3 GB of downloads because Debian's `python3-venv` was missing and `uv`, though installed, was not on the PATH of that non-interactive SSH shell; the virtualenv is now made first.
 
 Not verified: the recovered words by ear; the laptop on battery; an hour or more on the laptop; the new install order on a machine without `python3-venv` (unit test only).
 
