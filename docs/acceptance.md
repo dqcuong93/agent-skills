@@ -351,6 +351,22 @@ Not verified: an interactive session with a required reviewer; the compaction ca
 
 Reading notes and slides already worked, so the skill got no rule for it, only the argument hint. With the recording only, three of the five runs listed one of the two misheard forms, because the recap kept the other as it was heard. Three sessions were continued with "save it, add the words": two added both rows, the one with only `?` added none and said so.
 
+### New note layout, 2026-12-29
+
+Four real recaps in the old layout: 715 to 1,330 words, 52 to 100 timestamps each, the user's own work inside a shared table, 24 of 31 open items ending in "owner: nobody". The template now puts the important, the user's own and the due first, and folds the source remarks at the end. `me` in the config names the user.
+
+Same eval, Claude Sonnet, read by hand. Each round changed the template after a fault in the round before:
+
+| Check | Round 1 (6 runs) | Round 2 (5) | Round 3 (8) |
+|---|---|---|---|
+| Order of sections, callout, folded source box | 6 | 5 | 8 |
+| `Recording:` kept, which `prep` looks for | **5** | 5 | 8 |
+| Work with a box in an earlier recap gets no second box | **0** | 5 | 8 |
+| The dispute is under "still open" with both positions | 6 | **4** | 8 |
+| No file written | 6 | 5 | 8 |
+
+`prep` gave the same results as before in 3 of 3 runs. No real recording has been run with this layout yet.
+
 ### Local run on a real recording
 
 One 68-minute recording with several speakers, on a 20-thread PC with 16 GB RAM. The recording and its text stay on the owner's machine.

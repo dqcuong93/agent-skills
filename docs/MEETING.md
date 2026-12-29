@@ -21,7 +21,7 @@ If the marketplace is pinned to a tag, the tag must be `v0.9.0` or later.
 
 Run the commands from inside your notes vault. The first `/meeting:recap`:
 
-1. drafts a config note (folders, language, glossary) and writes it after you agree. It is an ordinary note, so it syncs with the vault;
+1. drafts a config note (folders, language, glossary, and `me`: the name others call you by) and writes it after you agree. It is an ordinary note, so it syncs with the vault;
 2. asks before installing to `~/.local/share/meeting-plugin/`: speech packages, a speech model, a 40 MB voice model and a 400 MB model that finds who talks when ([Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization)). About 2.7 GB on disk, or 11.5 GB with an NVIDIA card (see below).
 
 On a second machine, install the plugin and run it: the config, notes and voices are already in your synced folders. If the recordings folder has another path there, it asks once and remembers it on that machine only.
@@ -34,6 +34,18 @@ Transcription runs in the background, one at a time. It checks for a graphics ca
 | Anything else | [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), on the processor | 68-minute meeting: 7 minutes (20 threads), about 4 GB of memory. On a laptop (Core i7-1185G7, 8 threads, 8 GB for WSL): 46 minutes of meeting in 12.5 |
 
 When the card is busy or fails, it says so and uses the small model. Languages: Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese (`language` in the config note, as `vi`).
+
+## The note
+
+The first screen has the three things to remember, your own work (needs `me` in the config note), dates and open items. Topics come after them. Where the names came from and the lost passages are in a folded box at the end.
+
+Obsidian can list what is open across all recaps without a plugin. Put this in a note, with your own folder:
+
+````markdown
+```query
+path:"Meetings" task-todo:""
+```
+````
 
 ## Speakers
 

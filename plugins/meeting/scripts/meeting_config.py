@@ -42,6 +42,7 @@ class Config:
     language: str
     lunar_dates: bool
     account: str
+    me: str
     glossary: list[tuple[str, str]]
 
 
@@ -111,6 +112,7 @@ def load(root: Path, overrides: Path) -> Config:
         language=values.get("language") or "vi",
         lunar_dates=values.get("lunar-dates", "true") != "false",
         account=values.get("account", ""),
+        me=values.get("me", ""),
         glossary=_glossary(text),
     )
 

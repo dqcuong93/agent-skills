@@ -22,6 +22,7 @@ recordings: {recordings}
 notes: Meetings
 index: Meetings/_Index.md
 account: work
+me: An, Mr An
 ---
 
 # Meeting config
@@ -77,6 +78,7 @@ class LoadTest(ConfigCase):
         self.assertEqual(cfg.index, self.root / "Meetings/_Index.md")
         self.assertIsNone(cfg.people)
         self.assertEqual((cfg.language, cfg.lunar_dates, cfg.account), ("vi", True, "work"))
+        self.assertEqual(cfg.me, "An, Mr An")
         self.assertEqual(cfg.glossary, [("ESPY", "ESB"), ("data lac", "Data Lake")])
 
     def test_no_note(self):

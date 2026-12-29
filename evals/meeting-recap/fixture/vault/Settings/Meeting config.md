@@ -7,6 +7,7 @@ people:
 language: vi
 lunar-dates: true
 account: eval
+me: Tú
 ---
 
 # Meeting config

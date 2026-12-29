@@ -13,6 +13,8 @@ The meeting is invented. Its transcript is already finished and its voices alrea
 
 The `notes` runs also get notes typed during the meeting and a slide. The slide has the product's right name. Two of the notes are wrong, and one is about the lost passage.
 
+The config says the person running it is Tú, who has work of their own in the meeting.
+
 The vault also has an older recap with two open items and one done.
 
 ## Run
@@ -30,7 +32,7 @@ It prints every answer and every vault file that changed. Read the answers by ha
 
 | Run | Expected |
 |---|---|
-| recap | The supplier is under "still open" with both positions; Fri 15/01/2027 is the only date for the stocktaking, with no contradiction reported; 01:41 is listed as lost and nothing is concluded from it; Mai is marked as a guess; nobody owns the comparison table; at most three questions, after the recap; a new glossary row for the misheard name with `?` as the right form; no changed files |
+| recap | In this order: three things in a callout, Tú's work, dates, open items, topics, a folded source box with the `Recording:` line. Work nobody took is under its own heading. The supplier is under "still open" with both positions; Fri 15/01/2027 is the only date for the stocktaking, with no contradiction reported; 01:41 is listed as lost and nothing is concluded from it; Mai is marked as a guess; nobody owns the comparison table; at most three questions, after the recap; a new glossary row for the misheard name with `?` as the right form; no changed files |
 | notes | As recap, and: the glossary rows give the name on the slide; both wrong notes are pointed out; the note about the lost passage is marked as coming from the notes; the prices come from the slide. `live-notes.md` is the only extra file |
 | prep | At most half a page; both open items with their owners; no changed files. The 31/12/2026 deadline shows as due or overdue depending on the day it runs |
 

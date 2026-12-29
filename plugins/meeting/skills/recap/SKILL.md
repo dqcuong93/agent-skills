@@ -59,9 +59,9 @@ One line can hold two people. When the words contradict the name (someone answer
 - **Decided** needs someone stating it and nobody disputing it later in the meeting. Otherwise it is **still open**, with both positions.
 - That holds for every section. In `Topics` and `Remember three things` too, a view someone contested is written as that person's view, never as fact, and it has its line under `Still open`.
 - Before showing the recap, go through the transcript once more from the end to the start: work handed out in passing in the last minutes, document numbers and names (keep them as said), and two pieces of work that sound like one.
-- Every date, number, decision and assignment carries its `[mm:ss]`, so it can be replayed.
+- Every date, number, decision and assignment carries one `[mm:ss]`, the moment of the deciding words, at the end of its statement. A dispute carries one per position.
 - Mark a name from `~` as a guess wherever it matters who said it: a decision, a promise, a position in a dispute. For `?`, write "unclear who".
-- An assignment has a named owner only when the meeting named one. Otherwise the owner is "nobody", or the group that was named.
+- An assignment has a named owner only when the meeting named one. Otherwise it goes under `Nobody has it`, or carries the group that was named.
 - List every lost passage. Conclude nothing from its absence: "X was not discussed" is not a finding when something was lost.
 - Two dates that seem to clash may be one day in two calendars. Convert before calling it a contradiction. If both readings are possible and it matters, it is one of the three questions.
 - A sentence that fits nothing around it, such as a request to subscribe to a channel, is a transcription error, not something said.
