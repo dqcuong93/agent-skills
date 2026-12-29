@@ -338,6 +338,19 @@ Not verified: an interactive session with a required reviewer; the compaction ca
 | Both open items of the earlier recap, half a page | | 3 of 3 |
 | No file written, with Write and Edit allowed | 3 of 3 | 3 of 3 |
 
+### New glossary words, notes and screenshots, 2026-12-29
+
+`evals/meeting-recap` with the `notes` scenario added, Claude Sonnet, read by hand. "Before" is 0.1.1.
+
+| Check | Before, with notes | After, with notes | After, recording only |
+|---|---|---|---|
+| Misheard name offered for the glossary | **0 of 5** | 5 of 5, right form from the slide | 5 of 5, right form left as `?` |
+| Both wrong notes pointed out | 5 of 5 | 5 of 5 | |
+| Prices taken from the slide | 5 of 5 | 5 of 5 | |
+| No file written before the user agrees | 5 of 5 | 5 of 5 | 5 of 5 |
+
+Reading notes and slides already worked, so the skill got no rule for it, only the argument hint. With the recording only, three of the five runs listed one of the two misheard forms, because the recap kept the other as it was heard. Three sessions were continued with "save it, add the words": two added both rows, the one with only `?` added none and said so.
+
 ### Local run on a real recording
 
 One 68-minute recording with several speakers, on a 20-thread PC with 16 GB RAM. The recording and its text stay on the owner's machine.

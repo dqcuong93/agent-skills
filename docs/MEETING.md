@@ -4,7 +4,7 @@ For someone who leaves a long meeting unsure what was decided, by whom, and by w
 
 | Command | Use it when | What it does |
 |---|---|---|
-| `/meeting:recap [audio path]` | After a meeting | Transcribes the newest recording that has no note yet, shows the recap, then asks at most three questions. Saves the note only after you agree. `/meeting:recap no recording` works from what you tell it |
+| `/meeting:recap [audio path] [notes or screenshots]` | After a meeting | Transcribes the newest recording that has no note yet, shows the recap, then asks at most three questions. Saves the note only after you agree. `/meeting:recap no recording` works from what you tell it. Give it the paths of notes and screenshots from the meeting too: it takes names and numbers from them, and tells you where your notes disagree with the recording |
 | `/meeting:prep [topic or people]` | Before a meeting | Open items, deadlines of the next 14 days, disputes, questions worth asking. Writes nothing |
 | `/meeting:voices [list \| add \| remove]` | To have speakers named | Manages the stored voice samples |
 
@@ -70,7 +70,7 @@ You can also type `@Name:` into the transcript yourself; it is kept. Change it b
 |---|---|
 | Invented sentences ("subscribe to our channel") in a transcript made by another tool | The run warns about known ones. Move that transcript away and run `/meeting:recap` again |
 | One word or phrase over and over, in a transcript made with 0.1.0 | The model got stuck there, and what was said is missing. Move that transcript away and run `/meeting:recap` again |
-| A word it always mishears | Add it to the glossary in the config note |
+| A word it always mishears | The recap lists new ones under **New glossary words**; agree when it asks to save. A `?` means it does not know the right spelling: tell it, or add the word to the glossary in the config note yourself |
 | `ERROR no line of … starts with [mm:ss]` (`[h:mm:ss]` works too) | A transcript made by another tool in another format. Move it away and run again |
 | `ERROR unreadable audio` | The file is still syncing, or cut off. Open it once in a player |
 | `WARNING the graphics card could not be used` | The recording is still transcribed, by the small model. Close what is using the card (a game, another model) and it is used next time |
