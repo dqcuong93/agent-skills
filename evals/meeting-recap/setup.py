@@ -28,11 +28,14 @@ def main() -> None:
     if out == HERE or HERE in out.parents:
         sys.exit("out-dir must be outside the eval directory")
     text = (HERE / "fixture" / "transcript.md").read_text(encoding="utf-8")
-    for name in [f"{skill}-{n}" for skill in ("recap", "prep") for n in range(1, runs + 1)]:
+    for name in [f"{skill}-{n}" for skill in ("recap", "notes", "prep") for n in range(1, runs + 1)]:
         run = out / name
         if run.exists():
             shutil.rmtree(run)
         shutil.copytree(HERE / "fixture" / "vault", run / "vault")
+        if name.startswith("notes"):
+            shutil.copy(HERE / "fixture" / "live-notes.md", run / "vault" / "Meetings" / "live-notes.md")
+            shutil.copy(HERE / "fixture" / "slide.png", run / "slide.png")
         recordings = run / "recordings"
         recordings.mkdir()
         audio = recordings / "Kho May 2.m4a"

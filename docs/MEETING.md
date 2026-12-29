@@ -4,7 +4,7 @@ For someone who leaves a long meeting unsure what was decided, by whom, and by w
 
 | Command | Use it when | What it does |
 |---|---|---|
-| `/meeting:recap [audio path]` | After a meeting | Transcribes the newest recording that has no note yet, shows the recap, then asks at most three questions. Saves the note only after you agree. `/meeting:recap no recording` works from what you tell it |
+| `/meeting:recap [audio path] [notes or screenshots]` | After a meeting | Transcribes the newest recording that has no note yet, shows the recap, then asks at most three questions. Saves the note only after you agree. `/meeting:recap no recording` works from what you tell it. Give it the paths of notes and screenshots from the meeting too: it takes names and numbers from them, and tells you where your notes disagree with the recording |
 | `/meeting:prep [topic or people]` | Before a meeting | Open items, deadlines of the next 14 days, disputes, questions worth asking. Writes nothing |
 | `/meeting:voices [list \| add \| remove]` | To have speakers named | Manages the stored voice samples |
 
@@ -21,7 +21,7 @@ If the marketplace is pinned to a tag, the tag must be `v0.9.0` or later.
 
 Run the commands from inside your notes vault. The first `/meeting:recap`:
 
-1. drafts a config note (folders, language, glossary) and writes it after you agree. It is an ordinary note, so it syncs with the vault;
+1. drafts a config note (folders, language, glossary, and `me`: the name others call you by) and writes it after you agree. It is an ordinary note, so it syncs with the vault;
 2. asks before installing to `~/.local/share/meeting-plugin/`: speech packages, a speech model, a 40 MB voice model and a 400 MB model that finds who talks when ([Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization)). About 2.7 GB on disk, or 11.5 GB with an NVIDIA card (see below).
 
 On a second machine, install the plugin and run it: the config, notes and voices are already in your synced folders. If the recordings folder has another path there, it asks once and remembers it on that machine only.
@@ -34,6 +34,18 @@ Transcription runs in the background, one at a time. It checks for a graphics ca
 | Anything else | [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), on the processor | 68-minute meeting: 7 minutes (20 threads), about 4 GB of memory. On a laptop (Core i7-1185G7, 8 threads, 8 GB for WSL): 46 minutes of meeting in 12.5 |
 
 When the card is busy or fails, it says so and uses the small model. Languages: Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese (`language` in the config note, as `vi`).
+
+## The note
+
+The first screen has the three things to remember, your own work (needs `me` in the config note), dates and open items. Topics come after them. Where the names came from and the lost passages are in a folded box at the end.
+
+Obsidian can list what is open across all recaps without a plugin. Put this in a note, with your own folder:
+
+````markdown
+```query
+path:"Meetings" task-todo:""
+```
+````
 
 ## Speakers
 
@@ -70,7 +82,7 @@ You can also type `@Name:` into the transcript yourself; it is kept. Change it b
 |---|---|
 | Invented sentences ("subscribe to our channel") in a transcript made by another tool | The run warns about known ones. Move that transcript away and run `/meeting:recap` again |
 | One word or phrase over and over, in a transcript made with 0.1.0 | The model got stuck there, and what was said is missing. Move that transcript away and run `/meeting:recap` again |
-| A word it always mishears | Add it to the glossary in the config note |
+| A word it always mishears | The recap lists new ones under **New glossary words**; agree when it asks to save. A `?` means it does not know the right spelling: tell it, or add the word to the glossary in the config note yourself |
 | `ERROR no line of … starts with [mm:ss]` (`[h:mm:ss]` works too) | A transcript made by another tool in another format. Move it away and run again |
 | `ERROR unreadable audio` | The file is still syncing, or cut off. Open it once in a player |
 | `WARNING the graphics card could not be used` | The recording is still transcribed, by the small model. Close what is using the card (a game, another model) and it is used next time |

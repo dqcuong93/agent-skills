@@ -6,13 +6,18 @@
 set -u
 out=$(cd "$1" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
-for skill in recap prep; do
+plugin=${MEETING_PLUGIN:-meeting}  # name of a renamed copy, when the installed plugin wins over --plugin-dir
+source=${MEETING_PLUGIN_DIR:-$here/../../plugins/meeting}
+for skill in ${SKILLS:-recap notes prep}; do
   for d in "$out/$skill"-*/; do
     d=${d%/}
+    while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n; done
+    prompt="/$plugin:$skill"
+    [ "$skill" = notes ] && prompt="/$plugin:recap \"$d/recordings/Kho May 2.m4a\" Meetings/live-notes.md $d/slide.png"
     (
       cd "$d/vault" || exit 1
-      MEETING_PLUGIN_HOME="$d/home" claude -p "/meeting:$skill" --model sonnet \
-        --plugin-dir "$here/../../plugins/meeting" --add-dir "$d/recordings" \
+      MEETING_PLUGIN_HOME="$d/home" claude -p "$prompt" --model sonnet \
+        --plugin-dir "$source" --add-dir "$d" \
         --allowedTools "Read,Glob,Grep,Skill,Write,Edit,Bash(python3 *),Bash(date *)" \
         --output-format json < /dev/null > "$d.json" 2> "$d.err"
     ) &
@@ -21,6 +26,7 @@ for skill in recap prep; do
 done
 for d in "$out"/*-*/; do
   d=${d%/}
+  [ -f "$d.json" ] || continue
   echo "##### $(basename "$d")"
   python3 -c 'import json, sys
 data = json.load(open(sys.argv[1]))
